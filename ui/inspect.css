@@ -1,0 +1,77 @@
+.v4.inspecting{grid-template-columns:minmax(0,1fr) clamp(338px,32vw,510px)}
+.inspecting header{grid-column:1/-1}
+.inspecting main,.inspecting footer{grid-column:1;min-width:0}
+.v4 #panel{display:flex;flex-direction:column;grid-column:2;grid-row:2/4;background:#101c2d;position:static;width:auto;overflow:hidden;padding:0;min-width:0;box-shadow:none}
+.panelTitle,.transport,.customSize,#panelActions{display:flex;align-items:center;gap:10px}
+.panelTitle{padding:10px 16px;justify-content:space-between}
+.panelTitle h2{font-size:17px;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.panelScroll{min-height:0;overflow:auto;flex:1;padding:0 16px 18px;scrollbar-width:thin}
+.screen{aspect-ratio:16/9;background:#050b13;position:relative;border-radius:5px;overflow:hidden}
+.screen video{width:100%;height:100%;object-fit:contain;cursor:pointer}
+#hint{position:absolute;inset:0;display:grid;place-items:center;text-align:center;pointer-events:none;color:var(--dim);font-size:13px}
+.v4 input[type=range],.customSize input{accent-color:#6dbaff;min-width:0;flex:1;cursor:pointer;margin:0}
+#panel #seek{display:block;width:100%;margin:10px 0 2px}
+.transport button{background:none;border:0;padding:0 5px;font-size:13px;height:30px}
+#expand{font-size:20px}
+#timeLabel{font-size:12px;white-space:nowrap;margin-right:auto}
+#volume{max-width:100px}
+#panel section{border-top:1px solid var(--line);margin-top:11px}
+#panel h3{font-size:16px;margin:13px 0}
+.preset4{margin:16px 22px}
+.sizeBtns{display:grid;grid-template-columns:repeat(4,1fr) 1.2fr;border-radius:6px;overflow:hidden;border:1px solid #425671}
+.sizeBtns button{border:none;border-radius:0;border-right:1px solid #40536c;padding:0;height:34px;font-size:12px;background:transparent}
+.sizeBtns button:last-child{border:0}
+.sizeBtns button[aria-pressed=true]{background:#92ccff;color:#0c2239;font-weight:660}
+.customSize{margin:13px 0;font-size:12px}
+.customSize output{border:1px solid #45566f;text-align:center;width:48px;padding:5px 0;border-radius:6px}
+#sizeResult{font-size:clamp(15px,1.25vw,20px);margin-bottom:16px}
+#sizeResult b{color:#67e3d4}
+#panel dl{margin:0 0 12px;row-gap:0}
+#panel dt,#panel dd{padding:7px 0;border-bottom:1px solid var(--line)}
+#panelActions{padding:12px 16px;border-top:1px solid var(--line)}
+#runOne{flex:1}
+#panel .actions4{justify-content:flex-start;margin-top:14px}
+.v4 .grid tr.inspected{background:#203e5c;box-shadow:inset 3px 0 #66e8df}
+.inspecting main{padding-inline:15px}
+.inspecting .tools{gap:5px}
+.inspecting #go,.inspecting .tools button,.inspecting #scope,.inspecting .bottom button{font-size:12px;padding-inline:8px}
+.inspecting #scope{max-width:118px;padding-right:30px}
+.inspecting #count{font-size:21px}
+.inspecting .bottom{gap:6px}
+.inspecting nav button{padding:0 6px;gap:4px;font-size:12px}
+.inspecting .grid td,.inspecting .grid th{font-size:12px;padding-inline:4px}
+.inspecting .grid td small{font-size:11px}
+.inspecting .grid col:last-child{width:110px!important}
+.inspecting .rowActions button{padding-inline:6px}
+@media(max-width:1550px){
+.inspecting .toolbar4{flex-wrap:wrap;gap:6px;padding-bottom:6px}
+.inspecting nav{flex:1 0 100%;height:34px;justify-content:space-between}
+.inspecting .search{width:230px}
+.inspecting .grid :is(col,td,th):nth-child(4){display:none}
+.inspecting #eta,.inspecting #totals{font-size:11px}
+.inspecting .headline{margin:12px 0}
+}
+@media(max-width:1250px){
+.inspecting .headline{flex-wrap:wrap;gap:6px}
+.inspecting .lead{flex-basis:100%}
+.inspecting #legend{margin:5px 0}
+.inspecting #bar{height:7px}
+.inspecting .grid :is(col,td,th):nth-child(6){display:none}
+.inspecting .grid col:nth-child(2){width:66px!important}
+.inspecting .grid col:nth-child(7){width:112px!important}
+.inspecting .bottom{flex-wrap:wrap;padding-block:6px}
+.inspecting .bottom .space,.inspecting #totals:not(:has(+ #clearSelection:not([hidden]))){display:none}
+.inspecting .mode select{min-width:0;padding-left:10px}
+.inspecting #modeicon{display:none}
+.inspecting #eta{margin-left:auto}
+}
+@media(max-width:1050px){
+.inspecting .grid :is(col,td,th):nth-child(5){display:none}
+.inspecting .grid col:last-child{width:98px!important}
+.inspecting nav{justify-content:flex-start}
+.inspecting #eta small,.inspecting #summary{display:none}
+}
+@media(max-width:800px){
+.v4.inspecting{grid-template-columns:1fr}
+.v4.inspecting #panel{position:fixed;inset:0 0 0 auto;width:min(100vw,410px);z-index:6}
+}

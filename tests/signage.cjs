@@ -1,0 +1,18 @@
+const assert=require('node:assert/strict');
+const {active,matches,presets}=require('../ui/signage.js');
+const at=(day,h,m)=>new Date(2026,11,21+day,h,m);
+const hours={days:[1],from:'08:00',to:'17:00',group:'a'};
+const night={days:[1],from:'23:15',to:'03:00',group:'b'};
+const plan={home:'-',rules:[hours,night]};
+assert.equal(at(0,8,0).getDay(),1);
+assert.equal(active(plan,at(0,7,59)),'-');
+assert.equal(active(plan,at(0,8,0)),'a');
+assert.equal(active(plan,at(0,17,0)),'-');
+assert.equal(active(plan,at(0,23,15)),'b');
+assert.equal(active(plan,at(1,2,59)),'b');
+assert.equal(active(plan,at(1,3,0)),'-');
+assert.equal(matches(night,at(0,1,0)),false);
+plan.rules.push({...hours,group:'c'});
+assert.equal(active(plan,at(0,12,0)),'a');
+assert(presets.ads.silent&&presets.ads.auto&&!presets.ads.monitor&&!presets.ads.preview);
+console.log('PASS · profile, weekday, boundaries, priority, overnight, default');

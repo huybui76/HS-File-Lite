@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>HS File Lite · 0.6.2</title>
+<link rel="icon" href="hs.png">
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="library.css">
+<script src="app.js" defer></script>
+<link rel="stylesheet" href="inspect.css">
+<script src="inspect.js" defer></script>
+<script src="live.js" defer></script>
+<link rel="stylesheet" href="studio.css"><script src="signage.js" defer></script><script src="studio.js" defer></script>
+</head>
+<body>
+<header data-tauri-drag-region>
+<div class="brand" data-tauri-drag-region><img src="hs.png" width="38" height="38" alt="">HS File Lite</div>
+<button id="demo" class="tag">Mô phỏng</button>
+<div class="space" data-tauri-drag-region></div>
+<button class="outline" id="bench"><i data-i="clock"></i>Đo file thật</button><button id="connect" class="link"></button><span class="divider"></span>
+<button id="settings" class="icon" aria-label="Cài đặt" title="Cài đặt" data-i="settings"></button>
+</header>
+<main>
+<section class="library">
+<div class="toolbar">
+<h1>Thư viện clip</h1><span id="count"></span>
+<div class="space"></div>
+<label class="pick"><select id="scope" aria-label="Phạm vi quét"><option value="current">Deck hiện tại</option><option value="all">Tất cả deck</option><option value="Opening">Opening</option><option value="Live Set">Live Set</option><option value="Encore">Encore</option></select><i data-i="down"></i></label>
+<button class="outline" id="scan"></button>
+</div>
+<div class="filters">
+<nav id="tabs"></nav>
+<label class="search"><i data-i="search"></i><input type="search" id="search" aria-label="Tìm kiếm" placeholder="Tìm tên file, codec…"></label>
+</div>
+<div class="grid">
+<table aria-label="Danh sách file">
+<colgroup><col class="check"><col><col class="v"><col class="a"><col class="res"><col class="fps"><col class="alpha"><col class="status"></colgroup>
+<thead><tr><th><input type="checkbox" id="all" aria-label="Chọn tất cả file có thể đổi đang hiển thị"></th><th><button id="sort">Tên file <i data-i="sort"></i></button></th><th>Video</th><th>Audio</th><th>Độ phân giải</th><th>FPS</th><th>Alpha</th><th>Trạng thái</th></tr></thead>
+<tbody id="rows"></tbody>
+</table>
+<div id="empty" hidden></div>
+</div>
+<div class="summary" id="summary"></div>
+</section>
+<aside id="inspector"></aside>
+</main>
+<footer>
+<label class="pick mode"><i id="modeicon"></i><select id="mode" aria-label="Mức sử dụng máy"><option>Chậm</option><option>Trung bình</option><option>Nhanh nhất</option></select><i data-i="down"></i></label>
+<span class="divider"></span>
+<label class="auto"><input id="auto" type="checkbox" role="switch">Tự động</label>
+<div class="space"></div>
+<div id="eta" title="Thời gian minh hoạ cho đổi và kiểm tra, chưa gồm chờ clip dừng"></div><button id="batch">Kích thước</button><div id="totals"></div>
+<button class="primary" id="go"></button>
+</footer>
+<dialog id="dialog" aria-labelledby="heading"></dialog>
+<div id="toast" role="status" hidden></div>
+</body></html>

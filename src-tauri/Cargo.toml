@@ -1,0 +1,26 @@
+[package]
+name = "hs-file"
+version = "0.6.2"
+edition = "2021"
+
+[build-dependencies]
+tauri-build = "2"
+
+[dependencies]
+base64 = "0.22"
+image = { version = "0.25", default-features = false, features = ["bmp","gif","ico","jpeg","png","tiff","webp"] }
+zip = { version = "4", default-features = false, features = ["deflate"] }
+midir = "0.11"
+rosc = "0.10"
+
+tauri = {version="2", features=["protocol-asset"]}
+rfd = {version="0.17",default-features=false,features=["common-controls-v6"]}
+serde_json = "1"
+serde = { version="1", features=["derive"] }
+tempfile = "3"
+quick-xml = "0.42"
+libc = "0.2"
+
+[profile.release]
+strip = true
+opt-level = 1

@@ -1,0 +1,33 @@
+(()=>{
+let pass=[];
+const assert=(v,msg)=>{if(!v)throw Error(msg);pass.push(msg)};
+const change=(id,val)=>{$(id).value=val;$(id).dispatchEvent(new Event('change'))};
+const click=id=>$(id).click();
+let tick; window.setInterval=(fn)=>{tick=fn;return 5};
+const finish=()=>{let i=0;while(isActive()&&i++<1400)tick();assert(!isActive(),'Queue finished')};
+assert(size(files[4])==='10000×3000','Native LED size');
+const preset=n=>{const b=$('dialog').querySelector('[data-r="'+n+'"]');if(b)b.click();else{const slider=$('dialog').querySelector('.customSize input');slider.value=n;slider.dispatchEvent(new Event('input'))}};
+$('rows').querySelector('tr[data-id="4"]').click();click('single');preset(30);click('confirm');
+assert(size(files[4])==='7000×2100'&&size(files[1])==='3840×2160','Independent LED resize');
+click('single');preset(40);click('confirm');assert(size(files[4])==='6000×1800','40%');
+click('batch');preset(100);click('confirm');assert(size(files[1])==='1920×1080'&&size(files[4])==='1920×576','Full HD fit');
+click('settings');$('opt-parallel').value='2';click('opt-images');click('opt-audio');click('opt-live');click('confirm');
+assert(cfg.parallel===2&&!eligible(files[9])&&!soundOut(files[1])&&cfg.live,'Settings');
+click('go');click('confirm');assert(jobs.filter(f=>f.stage==='encoding').length===2,'Parallel');finish();
+assert(files[0].stage==='ready'&&live(files[0]),'Opt-in live');
+click('demo');click('reset');
+assert(selectedFiles().length===6&&filtered().length===12,'Initial list');
+change('scope','all');assert(filtered().length===16,'All decks');change('scope','current');
+click('all');assert(selectedFiles().length===8,'Select convertible only');
+click('go');click('confirm');tick();click('go');assert(jobs.length===0&&selectedFiles().length===8,'Cancel');
+click('all');$('rows').querySelector('input').click();click('go');click('confirm');finish();
+assert(files[0].stage==='waiting'&&pending(files[0]).length===1,'Shared media · only live slot waiting');
+click('play');assert(files[0].stage==='ready','Resume on stop');
+$('rows').querySelector('tr[data-id="1"] input').click();click('go');click('confirm');click('demo');click('disconnect');finish();
+assert(files[1].stage==='waiting'&&pending(files[1]).length===3,'Connection lost');
+click('demo');click('disconnect');assert(files[1].stage==='ready','Reconnected');
+click('demo');click('fail');$('rows').querySelector('tr[data-id="2"] input').click();click('go');click('confirm');finish();
+assert(files[2].stage==='failed'&&pending(files[2]).length===1,'Verification failure');
+click('auto');click('confirm');assert(countdown===5,'Countdown');finish();click('demo');click('add');finish();assert(files[16].stage==='ready','Watch new clip');
+return pass.join(' / ');
+})()
