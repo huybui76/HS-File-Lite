@@ -305,12 +305,18 @@ impl Player {
             for pixel in decoded.chunks_exact_mut(4) {
                 pixel.swap(0, 2);
             }
-            checked(
-                unsafe { hs_image(self.gpu.0, decoded.as_ptr(), w, h, &mut raw) },
-                "Không tải được ảnh vào GPU",
-            )?;
+            return self.load_pixels(&decoded, w, h);
         }
         Ok(Source { raw, video })
+    }
+
+    fn load_pixels(&self, bgra: &[u8], width: u32, height: u32) -> Result<Source> {
+        let mut raw = null_mut();
+        checked(
+            unsafe { hs_image(self.gpu.0, bgra.as_ptr(), width, height, &mut raw) },
+            "Không tải được ảnh vào GPU",
+        )?;
+        Ok(Source { raw, video: false })
     }
 
     fn prepare(&mut self, path: &str, video: bool, start: f64) -> Result<()> {
@@ -399,23 +405,30 @@ impl Player {
     }
 
     fn take(&mut self, a: &Value, screen: Option<Screen>) -> Result<()> {
-        let video = a["path"].as_str().is_some_and(|s| !s.is_empty());
-        let path = a[if video { "path" } else { "slide" }]
-            .as_str()
-            .ok_or("Thiếu nguồn phát")?;
+        let blackout = a["blackout"] == true;
         let lower = num(&a["in"], 0.).max(0.);
-        self.prepare(path, video, num(&a["time"], lower).max(lower))?;
-        let deadline = Instant::now() + Duration::from_secs(7);
-        while !self.prime()? {
-            if Instant::now() >= deadline {
-                self.warm = None;
-                return Err("Hết thời gian chờ khung hình Media Foundation".into());
+        let source = if blackout {
+            self.warm = None;
+            self.load_pixels(&[0, 0, 0, 255], 1, 1)?
+        } else {
+            let video = a["path"].as_str().is_some_and(|s| !s.is_empty());
+            let path = a[if video { "path" } else { "slide" }]
+                .as_str()
+                .ok_or("Thiếu nguồn phát")?;
+            self.prepare(path, video, num(&a["time"], lower).max(lower))?;
+            let deadline = Instant::now() + Duration::from_secs(7);
+            while !self.prime()? {
+                if Instant::now() >= deadline {
+                    self.warm = None;
+                    return Err("Hết thời gian chờ khung hình Media Foundation".into());
+                }
+                self.tick();
+                std::thread::sleep(Duration::from_millis(2));
             }
-            self.tick();
-            std::thread::sleep(Duration::from_millis(2));
-        }
+            self.warm.take().unwrap().source
+        };
         let mut item = Item {
-            source: self.warm.take().unwrap().source,
+            source,
             config: a["config"].clone(),
             clock: Instant::now(),
             offset: 0.,
@@ -437,7 +450,7 @@ impl Player {
                 .is_some_and(|uid| !uid.is_empty()),
             false,
         )?;
-        if a["startPaused"] != true {
+        if !blackout && a["startPaused"] != true {
             item.pause(false)?;
         }
         self.apply_output(&item.config, screen)?;
@@ -453,7 +466,7 @@ impl Player {
                 };
                 duration = duration.min(((upper - info.time) / old.speed).max(0.));
             }
-            if duration > 0. && !self.black {
+            if duration > 0. && !blackout && !self.black {
                 let _ = old.audio(false, true);
                 if self.frozen {
                     let _ = old.source.play(false);
@@ -468,7 +481,7 @@ impl Player {
         }
         self.current = Some(item);
         self.seq += 1;
-        self.black = false;
+        self.black = blackout;
         self.frozen = false;
         self.monitor_jpeg.clear();
         self.frame_id += 1;
@@ -988,6 +1001,25 @@ pub fn service(app: &AppHandle, args: Value) -> Result<Value> {
         .recv_timeout(Duration::from_secs(10))
         .map_err(|_| "Bộ phát Windows không phản hồi".to_owned())?
 }
+pub fn check_installation(file: &Path) -> i32 {
+    let Some(path) = file.to_str().filter(|_| file.is_file()) else {
+        return 22;
+    };
+    let Ok(mut player) = Player::new() else {
+        return 20;
+    };
+    let options = json!({
+        "path": path,
+        "title": "Kiểm tra H.264",
+        "startPaused": true,
+        "config": {"w": 64, "h": 64, "fps": 30, "silent": true}
+    });
+    match player.take(&options, None) {
+        Ok(()) if player.current.as_ref().is_some_and(|item| item.source.info().decoded > 0) => 0,
+        _ => 21,
+    }
+}
+
 pub fn shutdown() {
     if let Ok(mut worker) = WORKER.lock() {
         worker.take();

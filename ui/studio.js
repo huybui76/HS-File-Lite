@@ -31,11 +31,16 @@ pref.speed=Math.min(2,Math.max(.25,+pref.speed||1));
 pref.zoomX??=1;pref.zoomY??=1;
 pref.fadeTime??=pref.fade||1;
 pref.repeatAll??=false;
+if(!pref.playbackDefaultV2){
+ if(!pref.loop&&!pref.next&&!pref.repeatAll)pref.next=pref.repeatAll=true;
+ pref.playbackDefaultV2=true;
+}
 if(pref.loop)pref.repeatAll=pref.next=false;
 pref.outputFPS=[24,25,30,50,60].includes(pref.outputFPS)?pref.outputFPS:0;
 pref.window=0;
 pref.route='Màn hình';
 const savePrefs=()=>localStorage.setItem('studio5',JSON.stringify(pref));
+try{savePrefs()}catch{}
 const source=()=>mode===2?videos[videoIndex]:mode===1?music[audioIndex]:currentDoc();
 const webVideo=document.createElement('video');let preview=webVideo;preview.playsInline=true;preview.preload='auto';preview.volume=.25;preview.muted=true;
 const fail=e=>notify(String(e?.message||e),true);
@@ -393,7 +398,7 @@ function saveShow(){
  }
  try{
   const json=projectJSON();
-  if(json===storedShow||(!storedShow&&!playlist.length&&!groups.length))return;
+  if(json===storedShow||(!storedShow&&!playlist.length&&!groups.length&&!plan.rules.length&&plan.home==='*'))return;
   localStorage.setItem(showKey,json);
   storedShow=json;showError=''
  }catch{showError='write';notify('Không thể tự lưu danh sách. Kiểm tra dung lượng lưu trữ.',true)}
@@ -485,6 +490,7 @@ async function projectAction(save){
  }
  if(settings.outputGrade&&typeof settings.outputGrade==='object')setGrade(Object.fromEntries(gradeControls.map(([key])=>[key,gradeValue(key,settings.outputGrade[key])])));
  savePrefs();await restoreShow();
+ syncTransitionControls();
  if(!playlist.some(x=>x.offline))notify('Đã mở · '+result.file)
 }
 async function restoreShow(){
@@ -832,8 +838,13 @@ function coming(){
  return x?'<div class="flex coming"><b>Tiếp theo</b>'+thumb(x)+btn('cue',esc(base(x.path))+' · '+lengthLabel(x),'flat ell',playlist.indexOf(x))+'</div>':'<div class="flex coming vacant" aria-hidden="true"></div>'
 }
 async function scanDisplays(){
- displays=(await api('screens')).screens.filter(d=>!d.main);
- if(mode>=2&&pref.route==='Màn hình'){queueOutputConfig();draw()}
+ const next=(await api('screens')).screens.filter(d=>!d.main);
+ const changed=JSON.stringify(next)!==JSON.stringify(displays);
+ displays=next;
+ if(mode>=2&&pref.route==='Màn hình'){
+  queueOutputConfig();
+  if(changed)draw()
+ }
 }
 function outputButtons(){
  return status.route==='Display'?btn('detach','Ngắt màn hình','wide'):''
@@ -846,9 +857,11 @@ function fpsSettings(){
  return '<label class="spread rateLine">Giới hạn FPS '+pick('outputFPS',[[0,'Tự động'],...[24,25,30,50,60].map(n=>[n,n+' fps'])],pref.outputFPS)+'</label>'
 }
 function screenSettings(){
- const d=displays.find(x=>x.id===pref.display);
- return '<div class="flex">'+pick('display',[['','Chọn màn hình ngoài'],...displays.map((x,i)=>[x.id,'Màn hình '+(i+2)+' · '+x.name])],pref.display)+btn('screens','↻')+'</div>'+
- (d?'<small>'+d.w+' × '+d.h+' · '+(d.hz||d.fps)+' Hz</small>':'<small class="warn">Chưa chọn màn hình ngoài</small>')+fpsSettings()
+ const d=outputDisplay(),preferred=ads()?ops.wall:pref.display;
+ const choices=[['',ads()&&ops.autoDisplay?'Tự chọn màn hình ngoài':'Chọn màn hình ngoài'],...displays.map((x,i)=>[x.id,'Màn hình '+(i+2)+' · '+x.name])];
+ if(preferred&&!displays.some(x=>x.id===preferred))choices.push([preferred,'Màn hình đã chọn đang ngắt']);
+ return '<div class="flex">'+pick('display',choices,preferred)+btn('screens','↻')+'</div>'+
+ (d?'<small>'+esc(d.name)+' · '+d.w+' × '+d.h+' · '+(d.hz||d.fps)+' Hz</small>':'<small class="warn">Chưa chọn màn hình ngoài</small>')+fpsSettings()
 }
 function monitor(){
  const pg=session?.kind===2;
@@ -857,12 +870,12 @@ function monitor(){
  '<div class="spread monitorSetting"><span id="renderReading">Render —</span><label>Monitor Program '+pick('monitorRate',[[0,'Tắt'],...[5,10,15,30].map(n=>[n,n+' fps'])],ops.monitor)+'</label></div>'+
  '<input hidden id="pgSeek" type="range" min="0" max="1" step="0.000001" value="0" aria-label="Tua Program" title="Tua Program">'+
  '<div class="spread"><b class="ell">'+esc(session?.title||'')+'</b><small id="pgTime"></small></div>'+
- (session?'<div class="flex quick">'+(session.kind===4?btn('freeze',status.freeze?'Tiếp tục':'Freeze'):btn('livePrev','◀')+btn('liveToggle',status.paused||status.ended?'Phát':'Dừng tạm')+btn('liveNext','▶')+btn('freeze',status.freeze?'Bỏ giữ':'Freeze',status.freeze?'hot':''))+btn('black','Màn đen',status.black?'danger':'')+'</div><div class="spread programVolume"><small>Âm lượng Program</small>'+volumeSlider(true,'pgVol')+'</div>':'')+
+ (session&&!session.blackout?'<div class="flex quick">'+(session.kind===4?btn('freeze',status.freeze?'Tiếp tục':'Freeze'):btn('livePrev','◀')+btn('liveToggle',status.paused||status.ended?'Phát':'Dừng tạm')+btn('liveNext','▶')+btn('freeze',status.freeze?'Bỏ giữ':'Freeze',status.freeze?'hot':''))+btn('black','Màn đen',status.black?'danger':'')+'</div><div class="spread programVolume"><small>Âm lượng Program</small>'+volumeSlider(true,'pgVol')+'</div>':'')+
  '</div><div class="col side">'+output()+'</div></div>'
 }
 function fxControls(){
  return '<span class="fxEdit">'+pick('videoMode',['Cut','Fade'],pref.fade?'Fade':'Cut')+
- '<span '+(pref.fade?'':'hidden')+'>'+field('fadeTime',pref.fadeTime,.05,30,.01)+' s</span></span>'
+ '<label title="Thời gian Fade">'+field('fadeTime',pref.fadeTime,.05,30,.01)+' s</label></span>'
 }
 function trimFields(v){
  return '<span class="trimFields" title="Tính bằng giây · Enter hoặc rời ô để áp dụng">In '+field('in',v.in||0,0,v.seconds,'any')+' Out '+field('out',v.out||+v.seconds.toFixed(3),0,Math.max(v.seconds,+v.seconds.toFixed(3)),'any')+' s '+btn('resetTrim','Reset')+'</span>'
@@ -873,7 +886,7 @@ function deck(){
  <div class="screen" id="display">${pg?'<img id="program" alt="Program">':v?'':empty('play','Thả video hoặc ảnh PNG, JPG')}</div>
  <div class="spread"><small class="ell">${cur?.res?esc('Nguồn · '+cur.video+' · '+cur.res+' · '+Number(cur.fps).toFixed(2)+' fps'):''}</small><b id="clock5" title="Nhấn để nhập giờ:phút:giây" tabindex="0" role="button"></b></div>
  ${transport(pg)}
- <div class="flex wrap trim">${v&&!pg?trimFields(v):''}${fxControls()}</div>
+ ${v&&!pg?'<div class="flex wrap trim">'+trimFields(v)+'</div>':''}
  ${!pg&&v?clipProperties(v):''}${coming()}</div>${monitor()}</div>`;
 
 }
@@ -944,8 +957,7 @@ function slides(){
   const d=currentDoc();
   return `<div class="grid showDesk">${rail()}<div class="col center">${heading(base(d.path))}
   <div class="screen">${tile(d,0)}</div>
-  <div class="flex wrap trim"><span class="trimFields">Thời lượng ảnh ${field('stillSeconds',durationFor(d),.1,3600,.1)} giây</span>
-  ${fxControls()}</div>
+  <div class="flex wrap trim"><span class="trimFields">Thời lượng ảnh ${field('stillSeconds',durationFor(d),.1,3600,.1)} giây</span></div>
   ${clipProperties(d)}${coming()}</div>${monitor()}</div>`
  }
  const d=currentDoc(),pg=session?.kind===3,ppt=d&&/\.pptx?$/i.test(d.path),nativePPT=ppt&&pref.engine==='PowerPoint gốc';
@@ -1139,6 +1151,7 @@ function setText(element,value){
  if(element&&element.textContent!==value)element.textContent=value
 }
 function refresh(){
+ setText(by('headerOutputFPS'),measuredOutput());
  syncGrade();syncClipLook();
  if(!mode)return;
  let pg=mode===3||mode===2&&inspectingProgram;
@@ -1260,7 +1273,7 @@ async function command(op,data={}){
 function configure(){
  const {w,h,fit,zoom,zoomX,zoomY,x,y,angle,uid,pair,delay}=pref;
  const settings={fit,zoom,zoomX,zoomY,x,y,angle,uid,pair,delay,grade:pref.outputGrade};
- const d=displays.find(entry=>entry.id===(ads()?ops.wall:pref.display));
+ const d=outputDisplay();
  if(d)return {route:'Display',display:d.id,w:d.w,h:d.h,refreshHz:d.fps,fps:outputRate(d.fps),...settings};
  return {route:'Program',name:'Program',w,h,fps:outputRate(),...settings}
 }
@@ -1275,7 +1288,7 @@ async function flushOutputConfig(){
  const active=session;
  if(!active)return;
  const config=operationConfig({...configure(),clip:liveItem()?.transform});
- if(JSON.stringify(config)===JSON.stringify(active.options.config))return;
+ if(JSON.stringify(config)===JSON.stringify(active.options.config)&&!(config.route==='Display'&&status.route==='Program'))return;
  outputConfigBusy=true;
  try{
   const result=await api('config',{config,seq:active.seq});
@@ -1351,6 +1364,10 @@ function warmSlide(){
 let takeVersion=0;
 async function take(kind=mode,index=kind===2?videoIndex:page,d=currentDoc(),automatic=false,group=null){
  if(pending||![2,3].includes(kind))return;
+ if(ads()&&activeSlot()===Signage.blackout){
+  if(!automatic){running=true;return rotateAds(null,true)}
+  return
+ }
  pending=true;
  const version=++takeVersion,previous=liveItem();
  try{
@@ -1623,7 +1640,7 @@ async function action(id,n,remoteCommand=false){
  case 'previousLive':if(session?.kind===3&&session.doc===d&&session.page>0&&!session.win)return advance(-1,true);return;
  case 'take':if(camView)return takeCamera();if(inspectingProgram&&!remoteCommand)throw Error('Chọn Preview để TAKE');return take();
  case 'detach':
-  pref.display='';ops.wall='';savePrefs();saveOps();queueOutputConfig();draw();return;
+  pref.display='';ops.wall='';ops.autoDisplay=false;savePrefs();saveOps();queueOutputConfig();draw();return;
  case 'stop':return stop();
  case 'resetTrim':{
   const v=source();if(!v)return;
@@ -1845,15 +1862,9 @@ root.onchange=e=>{
   savePrefs();queueOutputConfig();draw();return
  }
  if(k==='clipFit'){const item=selected();if(item){item.transform={...item.transform,fit:t.value||undefined};saveShow();previewTransform();syncClipLook()}return}
- if(k==='videoMode'){
-  pref.fade=t.value==='Fade'?pref.fadeTime:0;
-  t.nextElementSibling.hidden=!pref.fade;savePrefs();return
- }
- if(k==='fadeTime'||k==='stillSeconds'){
-  const old=k==='fadeTime'?pref.fadeTime:durationFor(d);
-  if(!t.value||!t.checkValidity()){t.value=old;notify('Nhập từ '+t.min+' đến '+t.max+' giây',true);return}
-  if(k==='fadeTime'){pref.fade=pref.fadeTime=+t.value;savePrefs()}
-  else {d.secondsPerPage=+t.value;saveShow();draw()}
+ if(k==='stillSeconds'){
+  if(!t.value||!t.checkValidity()){t.value=durationFor(d);notify('Nhập từ '+t.min+' đến '+t.max+' giây',true);return}
+  d.secondsPerPage=+t.value;saveShow();draw();
   return
  }
  if(k==='in'||k==='out'){
@@ -2014,7 +2025,13 @@ try{const saved=JSON.parse(localStorage.getItem(opsKey));if(saved&&Object.hasOwn
 const ads=()=>ops.profile==='ads';
 const saveOps=()=>localStorage.setItem(opsKey,JSON.stringify(ops));
 const groupId=g=>g.uid??=(crypto.randomUUID?.()||String(Date.now()+Math.random()));
-const slotItems=(slot=Signage.active(plan))=>slot==='*'?ordered():slot==='-'?playable(null):groups.filter(g=>groupId(g)===slot).flatMap(playable);
+const outputDisplay=()=>Signage.display(displays,ads()?ops.wall:pref.display,ads()&&window.hsWindows&&ops.autoDisplay);
+const activeSlot=()=>{
+ const slot=Signage.active(plan);
+ return slot===Signage.blackout&&!window.hsWindows?'*':slot
+};
+const hasProgram=()=>playlist.length||ops.backup||window.hsWindows&&(plan.home===Signage.blackout||plan.rules.some(r=>r.group===Signage.blackout));
+const slotItems=(slot=activeSlot())=>slot==='*'?ordered():slot==='-'?playable(null):groups.filter(g=>groupId(g)===slot).flatMap(playable);
 function safePlan(value){
  const key=k=>typeof k==='string'&&k.length<=100;
  const validTime=t=>typeof t==='string'&&/^([01]\d|2[0-3]):[0-5]\d$/.test(t);
@@ -2031,7 +2048,7 @@ function operationConfig(c){
 }
 function paintProfile(){
  const b=by('sgOpen');b.className=ops.profile;b.textContent=ads()?'● Quảng cáo 24/7':ops.profile==='eco'?'Tiết kiệm · 24/7':'Quảng cáo 24/7';
- if(by('machineStats'))by('machineStats').hidden=!ops.stats;
+ by('machineStats')?.classList.toggle('fpsOnly',!ops.stats);
 }
 function lockDesk(){
  if(locked)return;
@@ -2047,19 +2064,37 @@ document.addEventListener('keydown',e=>{
  if(locked){e.preventDefault();e.stopImmediatePropagation()}
  else if(by('signage')?.open)e.stopImmediatePropagation()
 },true);
-const openOps=document.createElement('button');openOps.id='sgOpen';nav.after(openOps);paintProfile();
+nav.insertAdjacentHTML('afterend',fxControls());
+const headerTransition=nav.nextElementSibling;
+headerTransition.id='headerTransition';
+const transitionMode=headerTransition.querySelector('select');
+const transitionTime=headerTransition.querySelector('input');
+transitionMode.setAttribute('aria-label','Chuyển clip');
+transitionTime.setAttribute('aria-label','Thời gian Fade (giây)');
+function syncTransitionControls(){
+ transitionMode.value=pref.fade?'Fade':'Cut';
+ transitionTime.value=pref.fadeTime;
+ transitionTime.disabled=!pref.fade;
+}
+headerTransition.onchange=({target})=>{
+ if(target===transitionMode)pref.fade=target.value==='Fade'?pref.fadeTime:0;
+ else if(target.value&&target.checkValidity())pref.fade=pref.fadeTime=+target.value;
+ else notify('Nhập thời gian Fade từ 0,05 đến 30 giây',true);
+ syncTransitionControls();savePrefs();saveShow()
+};
+syncTransitionControls();
+const openOps=document.createElement('button');openOps.id='sgOpen';headerTransition.after(openOps);paintProfile();
 openOps.onclick=async()=>{
  if(by('signage'))return;
  try{ops.login=await api('loginState')}catch{}
- Signage.show({settings:ops,program:plan,folders:groups.map(g=>[groupId(g),g.name]),api,escape:esc,lock:lockDesk,apply:applyOps})
+ Signage.show({settings:ops,program:plan,folders:groups.map(g=>[groupId(g),g.name]),api,escape:esc,lock:lockDesk,apply:applyOps,windows:!!window.hsWindows})
 };
 async function applyOps(draft,schedule){
- if(pending||restoring)throw Error('Đang chuyển nguồn hoặc tải lại dự án');
+ if(pending||rotating||restoring)throw Error('Đang chuyển nguồn hoặc tải lại dự án');
  const changed=JSON.stringify(schedule)!==JSON.stringify(plan),first=draft.profile==='ads'&&!ads();
  if(draft.login!==ops.login)await api('login',{enabled:draft.login});
  if(draft.profile!==ops.profile)await api('guard',{enabled:draft.profile==='ads'});
- if(first)draft.wall=status.route==='Display'&&session?session.options.config.display:'';
- if(draft.profile==='ads'&&ops.profile!=='ads')draft.wall=pref.display;
+ if(first)draft.wall=pref.display||'';
  ops=draft;plan=schedule;saveOps();paintProfile();
  if(ads()){pref.repeatAll=pref.next=true;pref.loop=false;queued=null;savePrefs()}
  if(!ops.preview){releasePreview()}
@@ -2068,6 +2103,7 @@ async function applyOps(draft,schedule){
  if(!ops.monitor)clearMonitor();
  if(!ops.wave)for(const v of videos){delete v.wave;delete v.film}
  saveShow();
+ if(!ads()&&session?.blackout)await stop();
  if(session){
   const config=operationConfig({...configure(),clip:liveItem()?.transform});
   await command('config',{config});session.options.config=config;
@@ -2078,8 +2114,7 @@ async function applyOps(draft,schedule){
  await api('awake',{enabled:running});
  draw();
  if(ads()&&(first||changed||!session||session.fallback)){
-  currentSlot=Signage.active(plan);
-  if(playlist.length||ops.backup){running=true;await rotateAds(null,true)}
+  if(hasProgram()){running=true;await rotateAds(null,true)}
   else notify('Thêm tệp và nhấn TAKE để bắt đầu chạy 24/7')
  }
  if(!ads())notify(Signage.names[ops.profile]+' · Đã áp dụng');
@@ -2097,19 +2132,35 @@ async function loadCompatible(v){
 function noteTake(previous){
  if(ads()){
   if(previous)logEvent('end','',previous);
-  running=true;retryAt=0;currentSlot=Signage.active(plan);
+  if(!running)currentSlot=activeSlot();
+  running=true;retryAt=0;
   session.progressAt=Date.now();session.decoded=0;session.loops=0;
   if(!previous)api('awake',{enabled:true}).catch(fail)
  }
 }
 const quarantined=new Map();
 let runEpoch=0;
+async function showScheduledBlack(token){
+ if(session?.blackout&&status.black&&!status.error)return;
+ const previous=session;
+ const options={blackout:true,title:'Màn đen theo lịch',config:operationConfig(configure())};
+ const result=await command('take',options);
+ if(token!==runEpoch||!running)return;
+ if(previous&&!previous.blackout)logEvent('end','',previous);
+ session={kind:3,blackout:true,title:options.title,options,seq:result.seq,at:Date.now(),advanced:true};
+ clearMonitor();
+ await api('awake',{enabled:true});
+ logEvent('blackout');notify(options.title);draw()
+}
 async function rotateAds(after,reset=false){
  if(rotating||pending||!running||!ads())return;
  const token=runEpoch;
  rotating=true;
  try{
-  const slot=currentSlot=Signage.active(plan);
+  const slot=currentSlot=activeSlot();
+  if(slot===Signage.blackout){
+   retryAt=0;await showScheduledBlack(token);return
+  }
   let list=slotItems(slot);
   if(!list.length&&slot!==plan.home)list=slotItems(plan.home);
   const start=reset?0:list.indexOf(after)+1;
@@ -2124,7 +2175,7 @@ async function rotateAds(after,reset=false){
     quarantined.set(x,Date.now()+30000);logEvent('skip',x.path+' · '+e);notify('Bỏ qua · '+base(x.path),true)
    }
   }
-  if(token!==runEpoch||!running)return;
+  if(token!==runEpoch||!running||activeSlot()!==slot)return;
   retryAt=Date.now()+15000;
   if(ops.backup&&session?.fallback!==ops.backup){
    const config=operationConfig({...configure(),clip:{}});
@@ -2133,6 +2184,8 @@ async function rotateAds(after,reset=false){
    if(token!==runEpoch)return;
    session={kind:3,title:options.title,fallback:ops.backup,options,seq:r.seq,at:Date.now(),advanced:true};
    await api('awake',{enabled:true});logEvent('fallback',ops.backup);draw()
+  }else if(!ops.backup&&window.hsWindows&&plan.home===Signage.blackout){
+   await showScheduledBlack(token)
   }
   notify('Không có tệp khả dụng · Thử lại sau 15 giây',true)
  }catch(e){logEvent('error',e);fail(e);retryAt=Date.now()+15000}
@@ -2152,6 +2205,7 @@ async function recoverAds(reason){
 function checkHealth(s,r){
  const now=Date.now();
  if(!r.title||r.error)return r.error||'IPC · Bộ phát đã dừng';
+ if(s.blackout)return;
  if(!s.announced&&(r.decoded||s.doc?.still)){
   s.announced=true;logEvent('start',currentSlot)
  }
@@ -2166,7 +2220,7 @@ async function maintenance(){
  maintenanceBusy=true;
  const epoch=runEpoch;
  try{
-  if(Signage.active(plan)!==currentSlot){logEvent('schedule',Signage.active(plan));await rotateAds(null,true)}
+  if(activeSlot()!==currentSlot){logEvent('schedule',activeSlot());await rotateAds(null,true)}
   if(Date.now()>repairAt){
    repairAt=Date.now()+30000;
    for(const slot of playlist.filter(x=>x.offline==='missing')){
@@ -2175,13 +2229,9 @@ async function maintenance(){
    }
   }
   if(retryAt&&Date.now()>=retryAt)await rotateAds(null,true);
-  if(ops.wall&&session&&status.route==='Program'&&Date.now()>=checkDisplayAt){
+  if((ops.wall||window.hsWindows&&ops.autoDisplay)&&Date.now()>=checkDisplayAt){
    checkDisplayAt=Date.now()+4000;
-   const before=session,d=(await api('screens')).screens.find(x=>x.id===ops.wall&&!x.main);
-   if(d&&session===before&&epoch===runEpoch&&!pending&&running){
-    const config={...session.options.config,route:'Display',display:d.id,w:d.w,h:d.h,refreshHz:d.fps,fps:outputRate(d.fps)};
-    await command('config',{config});before.options.config=config;logEvent('reconnect',d.name);notify('Đã kết nối lại · '+d.name)
-   }
+   await scanDisplays()
   }
  }catch(e){logEvent('maintenance',e);fail(e)}finally{maintenanceBusy=false}
 }
@@ -2192,8 +2242,9 @@ async function startOperations(){
   localStorage.setItem('hsLiteStarts',JSON.stringify([...recent,t]));
   if(recent.length>=3){notify('Mở nhiều lần trong một phút · Tạm ngừng tự chạy. Nhấn TAKE để phát.',true);return}
   await api('guard',{enabled:true});
+  await scanDisplays().catch(fail);
   pref.next=pref.repeatAll=true;pref.loop=false;savePrefs();draw();
-  if(ops.auto&&(playlist.length||ops.backup)){running=true;await rotateAds(null,true)}
+  if(ops.auto&&hasProgram()){running=true;await rotateAds(null,true)}
  }else if(ops.auto&&selected())await playMember(selected(),null,0)
 }
 setInterval(()=>maintenance().catch(fail),1000);
@@ -2249,19 +2300,25 @@ if(native){
 window.addEventListener('DOMContentLoaded',()=>{
  const bar=document.createElement('div')
  bar.id='machineStats'
- const labels={cpu:'CPU toàn máy',ram:'RAM ước tính đang dùng, gồm bộ nhớ ứng dụng, hệ thống và bộ nhớ nén',gpu:'Mức sử dụng GPU do macOS báo cáo'}
+ const labels={cpu:'CPU toàn máy',ram:'RAM ước tính đang dùng, gồm bộ nhớ ứng dụng, hệ thống và bộ nhớ nén',gpu:'Mức sử dụng GPU'}
  for(const [key,label] of Object.entries(labels)){
   const cell=document.createElement('div')
   cell.title=label
   cell.innerHTML='<span>'+key.toUpperCase()+'</span><b>—</b>'
   cell.dataset.stat=key;bar.append(cell)
  }
+ const output=document.createElement('div');
+ output.dataset.stat='fps';
+ output.title='Số khung hình thực tế mỗi giây trên màn hình ngoài';
+ output.innerHTML='<span>FPS</span><b id="headerOutputFPS">'+measuredOutput()+'</b>';
+ bar.append(output);
  openOps.after(bar)
  async function sample(){
-  bar.hidden=!ops.stats;if(!ops.stats||document.hidden||locked)return;
+  bar.classList.toggle('fpsOnly',!ops.stats);if(!ops.stats||document.hidden||locked)return;
   const values=await api('machineStats').catch(()=>({}))
   for(const cell of bar.children){
    const key=cell.dataset.stat,n=values[key],valid=Number.isFinite(n)
+   if(key==='fps')continue;
    setText(cell.querySelector('b'),valid?n+'%':'—')
    cell.title=labels[key]+(!valid?' · Không có dữ liệu':'')
    cell.classList.toggle('high',valid&&n>=90)

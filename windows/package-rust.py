@@ -1,31 +1,60 @@
-"""Bundle an x64 Rust build with the existing media tools and WebView2 bootstrapper."""
+"""Package the Windows Rust executable, media tools, and offline WebView2."""
+import argparse
+import json
 import os
 import shutil
 import subprocess
-import sys
 import tempfile
 from pathlib import Path
 
 root = Path(__file__).resolve().parents[1]
-exe, tools, webview = map(lambda arg: Path(arg).resolve(strict=True), sys.argv[1:4])
-media = root.parents[1] / 'HS File' / 'Windows' / 'app' / 'bin'
+version = json.loads((root / 'src-tauri/tauri.conf.json').read_text(encoding='utf-8'))['version']
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument('exe', type=Path, help='release build of hs-file.exe')
+parser.add_argument('tools', type=Path, help='legacy tools directory containing nsis/mac/makensis')
+parser.add_argument('webview', type=Path, help='Microsoft WebView2 Evergreen Standalone Installer x64')
+parser.add_argument('--media', type=Path, default=root.parents[1] / 'HS File' / 'Windows' / 'app' / 'bin')
+parser.add_argument('--makensis', type=Path, help='explicit NSIS compiler path')
+parser.add_argument('--out', type=Path, default=root.parent / 'Builds' / version)
+args = parser.parse_args()
+media = args.media.resolve(strict=True)
+for required in ('ffmpeg.exe', 'ffprobe.exe', 'LICENSE', 'README.txt'):
+    if not (media / required).is_file():
+        parser.error(f'Missing media distribution file: {media / required}')
+
+windows = os.name == 'nt'
+nsis = args.tools.resolve() / 'nsis'
+makensis = (args.makensis or nsis / ('Bin/makensis.exe' if windows else 'mac/makensis')).resolve(strict=True)
+host_ffmpeg = media / 'ffmpeg.exe' if windows else shutil.which('ffmpeg')
+if host_ffmpeg is None:
+    parser.error('Install FFmpeg on the packaging host to generate the playback check clip.')
 
 with tempfile.TemporaryDirectory(prefix='hs-lite-win-') as folder:
     stage = Path(folder)
     dist = stage / 'dist'
     dist.mkdir()
-    shutil.copy2(exe, dist / 'HS File Lite.exe')
-    for runtime in map(Path, sys.argv[4:]):
-        shutil.copy2(runtime, dist)
+    shutil.copy2(args.exe.resolve(strict=True), dist / 'HS File Lite.exe')
     shutil.copytree(media, dist / 'bin')
     shutil.copy2(root / 'src-tauri/icons/icon.ico', stage / 'icon.ico')
-    shutil.copy2(webview, stage / 'WebView2Setup.exe')
+    shutil.copy2(args.webview.resolve(strict=True), stage / 'WebView2Setup.exe')
     shutil.copy2(root / 'windows/setup-rust.nsi', stage / 'setup.nsi')
-    nsis = tools / 'nsis'
-    subprocess.run([nsis / 'mac/makensis', '-INPUTCHARSET', 'UTF8', '-V2', 'setup.nsi'],
-                   cwd=stage, env={**os.environ, 'NSISDIR': str(nsis)}, check=True)
-    installer = stage / 'HS-File-Lite-0.6.7-Windows-x64-Rust-Setup.exe'
-    subprocess.run([tools / '7zz', 't', '-bso0', installer], check=True)
-    dest = root.parent / 'Builds' / '0.6.7'
-    dest.mkdir(parents=True, exist_ok=True)
-    print(shutil.copy2(installer, dest))
+    subprocess.run([
+        host_ffmpeg, '-hide_banner', '-loglevel', 'error', '-f', 'lavfi',
+        '-i', 'testsrc2=size=64x64:rate=30', '-t', '1', '-an',
+        '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-movflags', '+faststart',
+        stage / 'playback-check.mp4',
+    ], check=True)
+    prefix = '/' if windows else '-'
+    env = {**os.environ}
+    if not windows and not args.makensis:
+        env['NSISDIR'] = str(nsis)
+    subprocess.run([
+        makensis, f'{prefix}INPUTCHARSET', 'UTF8', f'{prefix}V2',
+        f'{prefix}DAPP_VERSION={version}', 'setup.nsi',
+    ], cwd=stage, env=env, check=True)
+    installer = stage / f'HS-File-Lite-{version}-Windows-x64-Rust-Setup.exe'
+    seven_zip = args.tools.resolve() / ('7z.exe' if windows else '7zz')
+    if seven_zip.is_file():
+        subprocess.run([seven_zip, 't', '-bso0', installer], check=True)
+    args.out.mkdir(parents=True, exist_ok=True)
+    print(shutil.copy2(installer, args.out))

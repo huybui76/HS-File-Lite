@@ -2,12 +2,18 @@
 
 | Hệ điều hành | Bộ cài |
 | --- | --- |
-| Windows x64 | [0.6.7 · Rust](https://github.com/huybui76/HS-File-Lite/releases/download/v0.6.7/HS-File-Lite-0.6.7-Windows-x64-Rust-Setup.exe) |
+| Windows x64 | [0.6.10 · Rust](https://github.com/huybui76/HS-File-Lite/releases/download/v0.6.10/HS-File-Lite-0.6.10-Windows-x64-Rust-Setup.exe) |
 | macOS Apple Silicon | [0.6.2 · DMG](https://github.com/huybui76/HS-File-Lite/releases/tag/v0.6.2) |
 
 ## Windows
 
-Chạy bộ cài EXE. Nếu máy chưa có Microsoft Edge WebView2, trình cài đặt cần kết nối Internet để tải thành phần này. Mã nguồn Windows nằm trong `src-tauri`, `ui` và `windows`. Khi đóng gói, `windows/package-rust.py` cần FFmpeg và FFprobe từ thư mục `HS File/Windows/app/bin` của dự án HS File trên máy dựng.
+Đóng HS File Lite nếu đang chạy, rồi mở bộ cài EXE trên Windows 10 hoặc Windows 11 x64. Bộ cài kèm FFmpeg, FFprobe và Microsoft Edge WebView2 Runtime x64. WebView2 được cài ngoại tuyến khi máy chưa có. Trên Windows N, Media Feature Pack được cài qua Windows Update khi cần. Windows có thể yêu cầu quyền quản trị và khởi động lại, sau đó chạy lại bộ cài. Bộ cài thử khởi tạo Direct3D 11 và giải mã H.264 trước khi thay ứng dụng. Nếu bước này báo lỗi thiết bị, kiểm tra Windows Update và trình điều khiển GPU của máy.
+
+Trong **Quảng cáo 24/7**, các tùy chọn tự mở khi đăng nhập Windows, tự phát và tự chọn màn hình ngoài có thể bật riêng. **Mẫu hai ca** chạy thư mục thứ nhất từ 06:00 đến 12:00, thư mục thứ hai từ 13:00 đến 18:00 và xuất màn đen ngoài hai khung giờ. Tạo hai thư mục trong danh sách phát, thêm nội dung, chọn mẫu rồi bấm **Áp dụng**. Các khung giờ và thư mục có thể chỉnh trước khi áp dụng.
+
+### Đóng gói Windows
+
+Mã nguồn Windows nằm trong `src-tauri`, `ui` và `windows`. Build bản release x64 với tính năng `tauri/custom-protocol`. Dùng `windows/package-rust.py` với tệp `hs-file.exe`, thư mục công cụ NSIS và bộ cài WebView2 Evergreen Standalone x64. Chạy `python windows/package-rust.py --help` để xem tham số. Có thể dùng `--media` để chỉ định thư mục chứa `ffmpeg.exe`, `ffprobe.exe`, `LICENSE` và `README.txt` của bản phân phối FFmpeg, cùng `--makensis` để chọn trình biên dịch NSIS. Bộ cài giữ kèm thông tin nguồn, cấu hình build và giấy phép của FFmpeg.
 
 ## Dùng trên Mac
 

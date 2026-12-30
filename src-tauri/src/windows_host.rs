@@ -24,12 +24,15 @@ fn external(app: &AppHandle) -> Result<Vec<Monitor>, String> {
     let main = app
         .get_webview_window("main")
         .ok_or("Thiếu cửa sổ điều khiển")?;
-    let primary = main.primary_monitor().map_err(|e| e.to_string())?;
+    let Some(primary) = main.primary_monitor().map_err(|e| e.to_string())? else {
+        return Ok(Vec::new());
+    };
+    let primary_id = id(&primary);
     Ok(main
         .available_monitors()
         .map_err(|e| e.to_string())?
         .into_iter()
-        .filter(|monitor| primary.as_ref().is_none_or(|p| id(p) != id(monitor)))
+        .filter(|monitor| id(monitor) != primary_id)
         .collect())
 }
 

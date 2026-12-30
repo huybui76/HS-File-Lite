@@ -85,8 +85,8 @@ float3 layer(Texture2D t, float2 xy, int n) {
  if (any(uv<0) || any(uv>1)) return 0;
  float4 rgba=t.Sample(sampleLinear,uv);
  if (blend.z==0) return rgba.rgb * lerp(1,rgba.a,gains[n].w);
- float3 linear=pow(max(rgba.rgb,0),2.2);
- return saturate(linear * gains[n].rgb + offsets[n].rgb) * lerp(1,rgba.a,gains[n].w);
+ float3 linearRgb=pow(max(rgba.rgb,0),2.2);
+ return saturate(linearRgb * gains[n].rgb + offsets[n].rgb) * lerp(1,rgba.a,gains[n].w);
 }
 float4 ps(Varying i) : SV_Target {
  float3 rgb=layer(a,i.uv,0);

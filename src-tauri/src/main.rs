@@ -231,6 +231,13 @@ fn main() {
     if std::env::args().nth(1).as_deref()==Some("--hs-lite-recovery"){signage::guard_main();return}
     #[cfg(windows)]
     if std::env::args().nth(1).as_deref()==Some("--hs-lite-awake"){windows_host::awake();return}
+    #[cfg(windows)]
+    if std::env::args_os().nth(1).as_deref()==Some(std::ffi::OsStr::new("--hs-lite-check-playback")){
+        let code = std::env::args_os().nth(2).map_or(22, |file| {
+            windows_playback::check_installation(Path::new(&file))
+        });
+        std::process::exit(code);
+    }
     unsafe{libc::atexit(on_normal_exit);}
     tauri::Builder::default()
         .manage(std::sync::Mutex::new(preview::Preview::default()))

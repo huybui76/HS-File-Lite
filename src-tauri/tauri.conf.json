@@ -1,11 +1,11 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "HS File Lite",
-  "version":"0.6.7",
+  "version":"0.6.10",
   "identifier":"studio.hs.hsfilelite",
   "build":{"frontendDist":"../ui"},
   "app":{"withGlobalTauri":true,
-    "windows":[{"title":"HS File Lite · 0.6.7","width":1380,"height":860,"minWidth":900,"minHeight":600,"backgroundThrottling":"disabled","backgroundColor":"#152337"}],
+    "windows":[{"title":"HS File Lite · 0.6.10","width":1380,"height":860,"minWidth":900,"minHeight":600,"backgroundThrottling":"disabled","backgroundColor":"#152337"}],
     "security":{"assetProtocol":{"enable":true,"scope":[]},"csp":"default-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src ipc: http://ipc.localhost; img-src 'self' data: asset: http://asset.localhost; media-src 'self' asset: http://asset.localhost; object-src 'none'"}
   },
   "bundle":{"active":true,"icon":["icons/icon.png","icons/icon.ico","icons/icon.icns"]}

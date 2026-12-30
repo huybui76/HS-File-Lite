@@ -15,15 +15,30 @@ const Signage=(()=>{
  function active(plan,now=new Date()){
   return plan.rules.find(r=>matches(r,now))?.group||plan.home||'*'
  }
- const defaults=()=>({profile:'edit',...presets.edit,backup:'',wall:'',login:false});
+ const blackout='@blackout';
+ function display(screens,preferred,auto){
+  const external=screens.filter(screen=>!screen.main);
+  return external.find(screen=>screen.id===preferred)||(auto&&external.length===1?external[0]:undefined)
+ }
+ const defaults=()=>({profile:'edit',...presets.edit,backup:'',wall:'',autoDisplay:false,login:false});
  const plan=()=>({home:'*',rules:[]});
+ const everyDay=()=>[0,1,2,3,4,5,6];
+ const twoShifts=(morning,afternoon)=>({
+  home:blackout,
+  rules:[
+   {group:morning,from:'06:00',to:'12:00',days:everyDay()},
+   {group:afternoon,from:'13:00',to:'18:00',days:everyDay()}
+  ]
+ });
  const names={edit:'Chỉnh sửa',eco:'Tiết kiệm',ads:'Quảng cáo 24/7'};
- function show({settings,program,folders,api,apply,escape,lock}){
+ function show({settings,program,folders,api,apply,escape,lock,windows=false}){
   const dlg=document.createElement('dialog');dlg.id='signage';
   let draft={...settings},schedule=JSON.parse(JSON.stringify(program));
   const find=id=>dlg.querySelector('#'+id);
   const opt=(v,t,value)=>'<option value="'+escape(String(v))+'" '+(String(value)===String(v)?'selected':'')+'>'+escape(t)+'</option>';
-  const group=value=>[['*','Toàn bộ danh sách'],['-','Ngoài thư mục'],...folders,...(value!=='*'&&value!=='-'&&!folders.some(([id])=>id===value)?[[value,'⚠ Chọn lại thư mục']]:[])].map(([id,t])=>opt(id,t,value)).join('');
+  const targets=[['*','Toàn bộ danh sách'],['-','Ngoài thư mục'],...(windows?[[blackout,'Màn đen']]:[]),...folders];
+  const known=id=>targets.some(([key])=>key===id);
+  const group=value=>[...targets,...(!known(value)?[[value,'⚠ Chọn lại đầu ra']]:[])].map(([id,t])=>opt(id,t,value)).join('');
   const hz=k=>'<select id="'+k+'">'+[0,5,10,15,30].map(x=>opt(x,x?x+' fps':'Tắt',draft[k])).join('')+'</select>';
   const ck=(k,t)=>'<label><input type="checkbox" id="'+k+'" '+(draft[k]?'checked':'')+'> '+t+'</label>';
   function render(){
@@ -31,12 +46,14 @@ const Signage=(()=>{
    <div class="sgModes">${Object.keys(names).map(k=>'<button data-profile="'+k+'" class="'+(k===draft.profile?'active':'')+'">'+names[k]+'</button>').join('')}</div>
    <small>Đầu ra LED giữ tốc độ riêng. Áp dụng chế độ 24/7 sẽ chạy danh sách ngay.</small>
    <div class="sgPair"><label>Preview ${hz('preview')}</label><label>Monitor Program ${hz('monitor')}</label></div>
-   <div class="sgPair">${ck('silent','Tắt âm thanh')}${ck('wave','Vẽ sóng âm')}${ck('stats','Thống kê hệ thống')}${ck('auto','Tự phát khi mở ứng dụng')}${ck('login','Mở khi đăng nhập Mac')}</div>
-   <section><b>Quảng cáo 24/7</b><small>Tự lặp, chống ngủ, bỏ qua file lỗi và tự phục hồi. Chỉ nối lại đúng màn hình đã xuất.</small>
+   <div class="sgPair">${ck('silent','Tắt âm thanh')}${ck('wave','Vẽ sóng âm')}${ck('stats','Thống kê hệ thống')}${ck('auto','Tự phát khi mở ứng dụng')}${ck('login',windows?'Mở khi đăng nhập Windows':'Mở khi đăng nhập Mac')}</div>
+   <section><b>Quảng cáo 24/7</b>
+   ${windows?ck('autoDisplay','Tự chọn màn hình ngoài')+'<small>Ưu tiên màn hình đã chọn. Nếu chưa có màn hình ưu tiên, ứng dụng tự chọn khi chỉ có một màn hình ngoài.</small>':'<small>Tự kết nối lại màn hình đã chọn.</small>'}
    <div class="sgTop"><button id="chooseBackup">Ảnh dự phòng…</button><span id="backupName"></span><button id="clearBackup">Bỏ</button></div>
-   <label>Danh sách mặc định <select id="home">${group(schedule.home)}</select></label>
+   <label>Ngoài khung giờ đã đặt <select id="home">${group(schedule.home)}</select></label>
    <div class="sgTop"><b>Lịch phát</b><button id="newRule">＋ Thêm giờ</button></div>
-   <div id="rules"></div><small>Toàn bộ danh sách bao gồm cả các thư mục có lịch. Giờ trên máy Mac. Khi trùng giờ, dòng trên được ưu tiên. Hết lịch sẽ trở về danh sách mặc định.</small></section>
+   ${windows?'<button id="twoShifts">Mẫu hai ca · 06:00–12:00 và 13:00–18:00</button>':''}
+   <div id="rules"></div><small>Giờ địa phương trên máy. Khi trùng giờ, dòng trên được ưu tiên.${windows?' Màn đen dừng nội dung và giữ tín hiệu HDMI.':''}</small></section>
    <div id="sgError" role="alert"></div>
    <div class="sgTop"><button id="showLog">Nhật ký</button><button id="lockDesk">Khóa giao diện</button><button class="active" id="sgApply">Áp dụng</button></div>`;
    const backup=()=>find('backupName').textContent=draft.backup?.split('/').pop()||'Chưa chọn ảnh';
@@ -44,7 +61,7 @@ const Signage=(()=>{
    for(const b of dlg.querySelectorAll('[data-profile]'))b.onclick=()=>{
     draft.profile=b.dataset.profile;Object.assign(draft,presets[draft.profile]);render()
    };
-   for(const k of ['preview','monitor','silent','stats','wave','auto','login'])find(k).onchange=e=>draft[k]=e.target.type==='checkbox'?e.target.checked:+e.target.value;
+   for(const k of ['preview','monitor','silent','stats','wave','auto','login',...(windows?['autoDisplay']:[])])find(k).onchange=e=>draft[k]=e.target.type==='checkbox'?e.target.checked:+e.target.value;
    find('home').onchange=e=>schedule.home=e.target.value;
    find('sgClose').onclick=()=>dlg.close();
    const warn=e=>find('sgError').textContent=String(e.message||e);
@@ -66,19 +83,24 @@ const Signage=(()=>{
     }
    }
    rows();
-   find('newRule').onclick=()=>{schedule.rules.push({group:folders[0]?.[0]||'-',days:[0,1,2,3,4,5,6],from:'08:00',to:'18:00'});rows();find('rules').lastChild.scrollIntoView({block:'nearest'})};
+   find('newRule').onclick=()=>{schedule.rules.push({group:folders[0]?.[0]||'-',days:everyDay(),from:'08:00',to:'18:00'});rows();find('rules').lastChild.scrollIntoView({block:'nearest'})};
+   if(windows)find('twoShifts').onclick=()=>{
+    if(folders.length<2){warn('Tạo hai thư mục trong Danh sách phát rồi mở lại phần lịch.');return}
+    if(draft.profile!=='ads'){draft.profile='ads';Object.assign(draft,presets.ads)}
+    schedule=twoShifts(folders[0][0],folders[1][0]);render()
+   };
    find('sgApply').onclick=async e=>{
     const button=e.currentTarget;
     try{
      button.disabled=true;
      if(schedule.rules.some(r=>!r.days.length||!r.from||!r.to||r.from===r.to))throw Error('Chọn ngày và hai mốc giờ khác nhau.');
-     if([schedule.home,...schedule.rules.map(x=>x.group)].some(id=>!['*','-'].includes(id)&&!folders.some(([uid])=>id===uid)))throw Error('Chọn lại thư mục.');
+     if([schedule.home,...schedule.rules.map(x=>x.group)].some(id=>!known(id)))throw Error('Chọn lại đầu ra cho lịch phát.');
      await apply(draft,schedule);dlg.close()
     }catch(error){warn(error);button.disabled=false}
    }
   }
   document.body.append(dlg);render();dlg.onclose=()=>dlg.remove();dlg.showModal()
  }
- return {defaults,plan,matches,active,show,names,presets}
+ return {defaults,plan,matches,active,show,names,presets,blackout,display,twoShifts}
 })();
 if(typeof module!=='undefined')module.exports=Signage;
