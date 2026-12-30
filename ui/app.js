@@ -1,6 +1,16 @@
 'use strict';
 // Cancel the webview menu, while letting HS File's own context handlers run.
-window.addEventListener('contextmenu',event=>event.preventDefault(),true);
+window.addEventListener('contextmenu',event=>{
+ event.preventDefault();
+ const selector='input[type=range][data-reset-value]';
+ const row=event.target.closest('.moveLine,.gradeRow,.clipField,.volumeControl,.customSize');
+ const slider=event.target.closest(selector)||row?.querySelector(selector);
+ if(!slider||slider.disabled)return;
+ event.stopPropagation();
+ slider.value=slider.dataset.resetValue;
+ slider.dispatchEvent(new Event('input',{bubbles:true}));
+ slider.dispatchEvent(new Event('change',{bubbles:true}));
+},true);
 window.addEventListener('keydown',event=>{
  if(event.key==='F5'||event.key==='BrowserRefresh'||
     ((event.metaKey||event.ctrlKey)&&!event.altKey&&(event.code==='KeyR'||event.key.toLowerCase()==='r'))){

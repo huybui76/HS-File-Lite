@@ -81,12 +81,13 @@ static double outgoingEnd;
 static void releaseOutgoing(void){
  [outgoingPlayer pause];outgoingPlayer=nil;outgoingVideo=nil;outgoingConfig=nil;
 }
-static CIImage *monitorFrame;
+static CIImage *monitorFrame,*ungradedFrame,*frozenFrame;
+static BOOL previousBlack;
 static CIImage *frame,*slide,*canvas,*hold;
-static double staticPauseAt;
+static double staticPauseAt, fadePausedAt, outgoingPausedRate;
 static double cameraZoom=1,pageZoom=1,scrollDuration=0,scrollY=0;
 static double fadeStart,fadeLength,elapsed,lastTick,entered,finish,lower,speed=1,vol=.8;
-static BOOL loop,paused,black,freeze,ended;
+static BOOL loop,paused,black,freeze,ended,mediaFailed;
 static int W=1920,H=1080,F=30,frames,dropped,actual,sequence;
 static NSArray *box;
 static double now(void){return NSProcessInfo.processInfo.systemUptime;}
@@ -176,10 +177,11 @@ static CIImage *fit(CIImage *in,CGRect dest,NSString *mode,double zoom,double x,
  return [in imageByApplyingTransform:t];
 }
 // Local scale acts on the source axes, output scale on the canvas axes.
+static CIImage *gradeImage(CIImage *image, NSDictionary *g);
 static CIImage *compose(CIImage *pic,CGRect bounds,CIImage *bg,NSDictionary *cfg,NSString *mode,double zoom,double x,double y){
  NSDictionary *local=cfg[@"clip"];
  double z=[local[@"zoom"] doubleValue]?:1;
- CIImage *im=fit(pic,bounds,local[@"fit"]?:mode,z,0,0,0);
+ CIImage *im=fit(gradeImage(pic,local[@"grade"]),bounds,local[@"fit"]?:mode,z,0,0,0);
  double cx=CGRectGetMidX(bounds),cy=CGRectGetMidY(bounds);
  CGAffineTransform t=CGAffineTransformMakeTranslation(cx+x,cy-y);
  t=CGAffineTransformRotate(t,-[cfg[@"angle"] doubleValue]*M_PI/180);
@@ -206,7 +208,7 @@ static void seekAttempt(double t,unsigned attempt){
    if(request!=seekID||player!=target)return;
    seeking=NO;
    target.muted=silent||!linked;
-   if(!finished){paused=YES;error=@"Không tua được đến vị trí đã chọn";return;}
+   if(!finished){paused=YES;mediaFailed=decoded==0;error=@"Không tua được đến vị trí đã chọn";return;}
    if(!paused&&!ended){restartSound();target.rate=speed;}
   });
  }];
@@ -217,7 +219,7 @@ static void seekAttempt(double t,unsigned attempt){
   if(!seeking||request!=seekID||player!=target)return;
   if(attempt<2){seekAttempt(t,attempt+1);return;}
   ++seekID;seeking=NO;paused=YES;[target.currentItem cancelPendingSeeks];
-  target.muted=silent||!linked;error=@"Tua quá thời gian. Hãy chọn lại vị trí.";
+  target.muted=silent||!linked;mediaFailed=decoded==0;error=@"Tua quá thời gian. Hãy chọn lại vị trí.";
  });
 }
 static void seek(double t){seekAttempt(t,0);}
@@ -238,9 +240,40 @@ static void updateOutgoing(CGRect bounds,CIImage *bg){
    }
   }
 }
+static double gradeComponent(NSDictionary *grade, NSString *key, double fallback, double lo, double hi){
+ NSNumber *value=grade[key];
+ if(![value isKindOfClass:NSNumber.class]||!isfinite(value.doubleValue))return fallback;
+ return fmax(lo,fmin(hi,value.doubleValue));
+}
+static CIImage *gradeImage(CIImage *image, NSDictionary *g){
+ if(![g isKindOfClass:NSDictionary.class])return image;
+ double brightness=gradeComponent(g,@"brightness",0,-100,100);
+ double contrast=gradeComponent(g,@"contrast",100,0,200)/100;
+ double temp=gradeComponent(g,@"temperature",0,-100,100)/100;
+ double red=gradeComponent(g,@"red",255,0,255)/255;
+ double green=gradeComponent(g,@"green",255,0,255)/255;
+ double blue=gradeComponent(g,@"blue",255,0,255)/255;
+ if(brightness==0&&contrast==1&&temp==0&&red==1&&green==1&&blue==1)return image;
+ double exposure=1+brightness/100;
+ double r=red*(1+.22*temp)*exposure, b=blue*(1-.22*temp)*exposure, g0=green*exposure;
+ double pivot=.18*(1-contrast);
+ return [image imageByApplyingFilter:@"CIColorMatrix" withInputParameters:@{
+  @"inputRVector":[CIVector vectorWithX:r*contrast Y:0 Z:0 W:0],
+  @"inputGVector":[CIVector vectorWithX:0 Y:g0*contrast Z:0 W:0],
+  @"inputBVector":[CIVector vectorWithX:0 Y:0 Z:b*contrast W:0],
+  @"inputBiasVector":[CIVector vectorWithX:r*pivot Y:g0*pivot Z:b*pivot W:0]
+ }];
+}
 static void publish(CIImage *send,CGRect bounds,double time){
+ if(!black){
+  ungradedFrame=send;
+  if(freeze&&!frozenFrame)frozenFrame=send;
+ }
  if(black)send=[[CIImage imageWithColor:CIColor.blackColor] imageByCroppingToRect:bounds];
- monitorFrame=send;monitorDirty=YES;
+ if(surface&&!black)send=gradeImage(send,config[@"grade"]);
+ monitorFrame=send;
+ if(!freeze||black!=previousBlack)monitorDirty=YES;
+ previousBlack=black;
  if(surface){showFrame(send,bounds);}else if(syphon&&texture){
   id<MTLCommandBuffer> cmd=[queue commandBuffer];
   [ci render:send toMTLTexture:texture commandBuffer:cmd bounds:bounds colorSpace:space];
@@ -269,16 +302,16 @@ static void tick(void){
  if(time+(wallLink?.003:.0003)<lastTick)return;
  // Only the active timeline has frame deadlines. Static slides and
  // frames held after playback should not accrue dropped video frames.
- BOOL moving=(!paused&&!ended&&(player||stream||cameraLive||scrollDuration>0))||(hold&&time<fadeStart+fadeLength);
+ BOOL moving=(!paused&&!ended&&(player||stream||cameraLive||scrollDuration>0))||(hold&&!fadePausedAt&&time<fadeStart+fadeLength);
  if(moving&&!black&&!freeze&&lastTick&&time-lastTick>1.0/F&&source.length)dropped+=floor((time-lastTick)*F);
  lastTick=lastTick&&time-lastTick<1.0/F?lastTick+1.0/F:time+1.0/F;
  if(time-elapsed>=1){actual=round(frames/(time-elapsed));frames=0;elapsed=time;}
  BOOL fresh=NO;
  if(player){
-  if(player.status==AVPlayerStatusFailed||player.currentItem.status==AVPlayerItemStatusFailed){error=player.currentItem.error.localizedDescription?:@"Không đọc được nguồn";return;}
+  if(player.status==AVPlayerStatusFailed||player.currentItem.status==AVPlayerItemStatusFailed){mediaFailed=YES;error=player.currentItem.error.localizedDescription?:@"Không đọc được nguồn";return;}
   CMTime t=player.currentTime;double duration=seconds(player.currentItem.duration),at=seconds(t);
   // AVFoundation may offer a still frame while the audio device is priming.
-  if(seeking){keepOutgoing(time);return;}
+  if(seeking&&!(freeze&&frozenFrame)){keepOutgoing(time);return;}
   if(linked&&!frame&&!paused&&!ended&&(player.timeControlStatus!=AVPlayerTimeControlStatusPlaying||at<=lower+0.001)){keepOutgoing(time);return;}
   if([output hasNewPixelBufferForItemTime:t]){
    CVPixelBufferRef buf=[output copyPixelBufferForItemTime:t itemTimeForDisplay:nil];
@@ -288,6 +321,13 @@ static void tick(void){
    if(loop){loops++;seek(lower);}else{ended=YES;[player pause];stopSound();}
   }
   if(silent){leftPeak=rightPeak=0;}else if(linked){leftPeak=paused||ended?0:peakA*vol;rightPeak=paused||ended?0:peakB*vol;}else pumpSound();
+ }
+ if(freeze&&frozenFrame){
+  if(dirty||surface||syphon||ndi){
+   dirty=NO;
+   publish(frozenFrame,CGRectMake(0,0,W,H),time);
+  }
+  return;
  }
  if(!frame&&!slide&&!captureFrame&&!black){keepOutgoing(time);return;}
  // The external display has its own cadence. A repeated source frame is
@@ -356,8 +396,9 @@ static void tick(void){
   if(fadeDeadline>0)fadeLength=MIN(fadeLength,MAX(0,fadeDeadline-fadeStart));
  }
  CIImage *send=canvas?:bg;
- if(hold&&time<fadeStart+fadeLength){
-  double k=fmax(0,(time-fadeStart)/fadeLength);
+ const double fadeTime=fadePausedAt?:time;
+ if(hold&&fadeTime<fadeStart+fadeLength){
+  double k=fmax(0,(fadeTime-fadeStart)/fadeLength);
   updateOutgoing(bounds,bg);
   if(pushDir){
    double x=[pushDir isEqual:@"r"]?W:[pushDir isEqual:@"l"]?-(double)W:0;
@@ -392,6 +433,10 @@ static void encodeMonitor(void){
 }
 static NSDictionary *perform(NSDictionary *a,CIImage *prepared){
  NSString *op=a[@"op"];
+ if([@[@"togglePlayback",@"play",@"pause",@"config",@"freeze"] containsObject:op]){
+  if(a[@"seq"]&&[a[@"seq"] intValue]!=sequence)op=@"status";
+  else if([op isEqual:@"togglePlayback"])op=paused||ended?@"play":@"pause";
+ }
  if([@[@"take",@"seek",@"play",@"pause",@"config",@"adjust",@"freeze",@"black"] containsObject:op]){
   dirty=YES;if(timerRate<=2&&!wallLink)lastTick=0;pace(wallLink?2:MAX(30,F*2));
  }
@@ -407,7 +452,12 @@ static NSDictionary *perform(NSDictionary *a,CIImage *prepared){
   return @{@"queued":@(key!=nil)};
  }
  if([op isEqual:@"machineStats"])return machineStats();
- if([op isEqual:@"adjust"]&&a[@"transform"]){
+ if([op isEqual:@"adjust"]&&surface&&[a[@"grade"] isKindOfClass:NSDictionary.class]&&[a[@"seq"] intValue]==sequence){
+  NSMutableDictionary *next=[config mutableCopy];
+  next[@"grade"]=a[@"grade"];
+  config=next;
+ }
+ if([op isEqual:@"adjust"]&&a[@"transform"]&&(!a[@"seq"]||[a[@"seq"] intValue]==sequence)){
   NSMutableDictionary *next=[config mutableCopy];
   for(NSString *key in @[@"x",@"y",@"zoom",@"zoomX",@"zoomY",@"angle"]){
    NSNumber *v=a[@"transform"][key];
@@ -455,7 +505,7 @@ static NSDictionary *perform(NSDictionary *a,CIImage *prepared){
   BOOL reuse=asset&&asset==warmAsset&&standbyReady&&standby.status==AVPlayerStatusReadyToPlay&&
    standbySilent==([a[@"config"][@"silent"] boolValue]||[a[@"silent"] boolValue])&&
    fabs(standbyIn-MAX([a[@"in"] doubleValue],[a[@"time"] doubleValue]))<.0001;
-  if(asset&&(!asset.playable||(!image.length&&![asset tracksWithMediaType:AVMediaTypeVideo].count)))return @{@"error":@"Không phát được video bằng AVFoundation"};
+  if(asset&&(!asset.playable||(!image.length&&![asset tracksWithMediaType:AVMediaTypeVideo].count)))return @{@"error":@"Không phát được video bằng AVFoundation",@"mediaFailed":@YES};
   CIImage *pic=prepared;
   BOOL cam=[a[@"camera"] length]>0;
   HSVideoInput *requestedInput=cam?cameraForUID(a[@"camera"]):nil;
@@ -476,7 +526,7 @@ static NSDictionary *perform(NSDictionary *a,CIImage *prepared){
   if(extra&&(![other ready]||other==requestedInput))return @{@"error":@"Cần hai nguồn Capture có tín hiệu"};
   if(cam&&![requestedInput ready])return @{@"error":@"Capture chưa có hình"};
   if(!cam&&!pic&&!asset&&!chosen)return @{@"error":@"Thiếu nguồn"};
-  if(image.length&&!pic)return @{@"error":@"Không đọc được ảnh trang"};
+  if(image.length&&!pic)return @{@"error":@"Không đọc được ảnh trang",@"mediaFailed":@YES};
   if(asset&&[a[@"config"][@"uid"] length]&&![[devices() valueForKey:@"uid"] containsObject:a[@"config"][@"uid"]])return @{@"error":@"Thiết bị âm thanh đã ngắt"};
   error=@"";
   NSDictionary *requested=a[@"config"];
@@ -490,7 +540,7 @@ static NSDictionary *perform(NSDictionary *a,CIImage *prepared){
   if(error.length)return @{@"error":error};
   delay=[a[@"config"][@"delay"] doubleValue]/1000;
   silent=[a[@"config"][@"silent"] boolValue]||[a[@"silent"] boolValue];
-  decoded=loops=0;monitorDirty=NO;monitorJPEG=nil;monitorUntil=0;lastEncode=0;
+  decoded=loops=0;mediaFailed=NO;monitorDirty=NO;monitorJPEG=nil;monitorUntil=0;lastEncode=0;
   pace(wallLink?2:MAX(30,F*2));
   NSDictionary *fx=[a[@"transition"] isKindOfClass:NSDictionary.class]?a[@"transition"]:nil;
   pushDir=[fx[@"kind"] isEqual:@"push"]?fx[@"dir"]:nil;
@@ -505,7 +555,7 @@ static NSDictionary *perform(NSDictionary *a,CIImage *prepared){
   if(!reuse)clearStandby();
   warmAsset=nil;warmKey=nil;
   // A second TAKE during a fade starts from the last visible blend.
-  CIImage *previous=monitorFrame?:canvas;
+  CIImage *previous=ungradedFrame?:canvas;
   if(hold&&previous&&fadeLength>0)previous=gpuSnapshot(previous)?:previous;
   if(cam&&fadeLength>0&&(!previous||black))previous=[[CIImage imageWithColor:CIColor.blackColor] imageByCroppingToRect:CGRectMake(0,0,W,H)];
   releaseOutgoing();
@@ -516,11 +566,11 @@ static NSDictionary *perform(NSDictionary *a,CIImage *prepared){
   hold=fadeLength>0?previous:nil;
   if(hold&&!CGRectEqualToRect(hold.extent,CGRectMake(0,0,W,H)))
    hold=fit(hold,CGRectMake(0,0,W,H),@"Stretch",1,0,0,0);
-  waitingForFrame=YES;canvas=nil;sequence++;
+  waitingForFrame=YES;fadePausedAt=outgoingPausedRate=0;canvas=frozenFrame=nil;sequence++;
   player.muted=YES;if(player!=outgoingPlayer)[player pause];[player.currentItem cancelPendingSeeks];if(asset)clearAudioQueue();else stopSound();endCapture();player=nil;output=nil;frame=nil;slide=pic;box=a[@"box"];
   pageZoom=1;scrollDuration=[a[@"scroll"] doubleValue];scrollY=0;paused=NO;black=freeze=ended=NO;lower=[a[@"in"] doubleValue];finish=[a[@"out"] doubleValue];loop=[a[@"loop"] boolValue];
   speed=MIN(2,MAX(.25,[a[@"speed"] doubleValue]?:1));vol=[a[@"volume"] doubleValue];source=a[@"title"]?:p;entered=now();lastTick=0;elapsed=entered;frames=dropped=actual=0;
-  cameraLive=cam;cameraZoom=cam?MAX(.25,MIN(4,[a[@"cameraZoom"] doubleValue]?:1)):1;
+  cameraLive=cam;cameraZoom=cam?MAX(.25,MIN(4.5,[a[@"cameraZoom"] doubleValue]?:1)):1;
   cameraGrid=grid!=nil;
   if(cameraGrid)for(int i=0;i<CaptureCount;i++){
    if(!inputs[i])continue;
@@ -528,7 +578,7 @@ static NSDictionary *perform(NSDictionary *a,CIImage *prepared){
    if(inputs[i]->inGrid)updateTile(inputs[i],grid[i]);
   }
   activeCamera=requestedInput;secondCamera=other;
-  secondZoom=MAX(.25,MIN(4,[extra[@"cameraZoom"] doubleValue]?:1));
+  secondZoom=MAX(.25,MIN(4.5,[extra[@"cameraZoom"] doubleValue]?:1));
   secondX=[extra[@"cameraX"] doubleValue];secondY=[extra[@"cameraY"] doubleValue];
   splitCameras=[extra[@"layout"] isEqual:@"split"];
   pipCorner=[extra[@"corner"] intValue];pipRatio=MAX(.15,MIN(.5,[extra[@"ratio"] doubleValue]));
@@ -551,10 +601,13 @@ static NSDictionary *perform(NSDictionary *a,CIImage *prepared){
    }else seek(MAX(lower,[a[@"time"] doubleValue]));
   }
  }
- if([op isEqual:@"stop"]){clearStandby();warmAsset=nil;warmKey=nil;releaseOutgoing();++seekID;seeking=NO;[player pause];player=nil;stopSound();endCapture();cameraLive=NO;cameraGrid=NO;activeCamera=nil;secondCamera=nil;closeRoute();frame=slide=canvas=hold=monitorFrame=nil;output=nil;source=@"";error=@"";ended=black=freeze=NO;}
+ if([op isEqual:@"stop"]){clearStandby();warmAsset=nil;warmKey=nil;releaseOutgoing();++seekID;seeking=NO;[player pause];player=nil;stopSound();endCapture();cameraLive=NO;cameraGrid=NO;activeCamera=nil;secondCamera=nil;closeRoute();frame=slide=canvas=hold=monitorFrame=ungradedFrame=frozenFrame=nil;output=nil;source=@"";error=@"";ended=black=freeze=mediaFailed=NO;}
  if([op isEqual:@"adjust"]&&player&&a[@"trim"]&&[a[@"seq"] intValue]==sequence){
   double lo=[a[@"trim"][@"in"] doubleValue],hi=[a[@"trim"][@"out"] doubleValue];
-  if(lo>=0&&hi>lo){
+  if([a[@"trim"][@"reset"] boolValue]){
+   lower=finish=0;
+   if(ended){paused=YES;seek(0);}
+  }else if(lo>=0&&hi>lo){
    lower=lo;finish=hi;
    double pos=seeking?seekTarget:seconds(player.currentTime);
    if(pos<lo||pos>=hi){if(ended)paused=YES;seek(lo);}
@@ -568,25 +621,55 @@ static NSDictionary *perform(NSDictionary *a,CIImage *prepared){
   HSVideoInput *input=cameraForUID(a[@"cameraId"]);
   if(input)updateTile(input,a);
  }
- if(cameraLive&&[op isEqual:@"adjust"]&&[activeCamera->cameraUID isEqual:a[@"cameraId"]]&&a[@"cameraZoom"]){cameraX=[a[@"cameraX"] doubleValue];cameraY=[a[@"cameraY"] doubleValue];cameraZoom=MAX(.25,MIN(4,[a[@"cameraZoom"] doubleValue]));}
+ if(cameraLive&&[op isEqual:@"adjust"]&&[activeCamera->cameraUID isEqual:a[@"cameraId"]]&&a[@"cameraZoom"]){cameraX=[a[@"cameraX"] doubleValue];cameraY=[a[@"cameraY"] doubleValue];cameraZoom=MAX(.25,MIN(4.5,[a[@"cameraZoom"] doubleValue]));}
  if(secondCamera&&[op isEqual:@"adjust"]&&[secondCamera->cameraUID isEqual:a[@"cameraId"]]&&a[@"cameraZoom"]){
-  secondX=[a[@"cameraX"] doubleValue];secondY=[a[@"cameraY"] doubleValue];secondZoom=MAX(.25,MIN(4,[a[@"cameraZoom"] doubleValue]));
+  secondX=[a[@"cameraX"] doubleValue];secondY=[a[@"cameraY"] doubleValue];secondZoom=MAX(.25,MIN(4.5,[a[@"cameraZoom"] doubleValue]));
  }
- if(a[@"pageZoom"])pageZoom=[a[@"pageZoom"] doubleValue];
+ if(a[@"pageZoom"])pageZoom=MAX(1,MIN(4.5,[a[@"pageZoom"] doubleValue]));
  if(a[@"pan"]&&!scrollDuration)scrollY=[a[@"pan"] doubleValue];
- if([op isEqual:@"play"]){if(paused&&slide&&!player&&!scrollDuration)entered+=now()-staticPauseAt;if(scrollDuration){if(ended)entered=now();else if(paused)entered+=now()-scrollY;}else if(ended||(player&&seconds(player.currentItem.duration)>0&&seconds(player.currentTime)>=seconds(player.currentItem.duration)-.008))seek(lower);paused=NO;if(!seeking){player.rate=speed;restartSound();}}
- if([op isEqual:@"pause"]){if(!paused&&slide&&!player&&!scrollDuration)staticPauseAt=now();if(scrollDuration&&!paused)scrollY=now();paused=YES;[player pause];stopSound();}
- if(a[@"volume"]){vol=[a[@"volume"] doubleValue];node.volume=vol;player.volume=vol;}
+ if([op isEqual:@"play"]){
+  if(fadePausedAt){
+   if(!waitingForFrame)fadeStart+=now()-MAX(fadePausedAt,fadeStart);
+   fadePausedAt=0;
+   if(outgoingPlayer)outgoingPlayer.rate=outgoingPausedRate;
+  }
+  if(paused&&slide&&!player&&!scrollDuration)entered+=now()-staticPauseAt;
+  if(scrollDuration){
+   if(ended)entered=now();
+   else if(paused)entered+=now()-scrollY;
+  }else if(ended||(player&&seconds(player.currentItem.duration)>0&&seconds(player.currentTime)>=seconds(player.currentItem.duration)-.008))seek(lower);
+  paused=NO;
+  if(!seeking){player.rate=speed;restartSound();}
+ }
+ if([op isEqual:@"pause"]){
+  if(!paused){
+   if(hold){
+    fadePausedAt=now();
+    outgoingPausedRate=outgoingPlayer.rate;
+    [outgoingPlayer pause];
+   }
+   if(slide&&!player&&!scrollDuration)staticPauseAt=now();
+   if(scrollDuration)scrollY=now();
+  }
+  paused=YES;[player pause];stopSound();
+ }
+ if(a[@"volume"]&&(!a[@"seq"]||[a[@"seq"] intValue]==sequence)){vol=[a[@"volume"] doubleValue];node.volume=vol;player.volume=vol;}
  if(a[@"speed"]){speed=MIN(2,MAX(.25,[a[@"speed"] doubleValue]));if(!paused&&!ended&&!seeking)player.rate=speed;varispeed.rate=speed;}
- if(a[@"loop"])loop=[a[@"loop"] boolValue];
+ if(a[@"loop"]&&(!a[@"seq"]||[a[@"seq"] intValue]==sequence))loop=[a[@"loop"] boolValue];
  if([op isEqual:@"black"])black=!black;
- if([op isEqual:@"freeze"])freeze=!freeze;
+ if([op isEqual:@"freeze"]){
+  freeze=!freeze;
+  frozenFrame=freeze?ungradedFrame:nil;
+  if(frozenFrame&&hold)frozenFrame=gpuSnapshot(frozenFrame)?:frozenFrame;
+  monitorDirty=YES;
+ }
  NSMutableArray *list=[NSMutableArray array];
  for(SCWindow *w in windows)[list addObject:@{@"id":@(w.windowID),@"name":w.title?:@"PowerPoint"}];
- NSMutableDictionary *result=[@{@"outputFPS":outputFPS(),@"outputLimit":@(F),@"skippedPresents":@(skippedPresents),@"primed":@(standbyReady),@"usedStandby":@(usedStandby),@"blendFrames":@(movingBlendFrames),@"fadeSeconds":@(fadeLength),@"speed":@(speed),@"decoded":@(decoded),@"loops":@(loops),@"silent":@(silent),@"seq":@(sequence),@"frameID":@(monitorID),@"rendered":@(frames),@"transitioning":@(hold!=nil),@"title":source,@"seeking":@(seeking),@"time":@(player?(seeking?seekTarget:seconds(player.currentTime)):source.length?(paused&&slide?(scrollDuration?scrollY:staticPauseAt):now())-entered:0),@"duration":@(player?seconds(player.currentItem.duration):scrollDuration),@"paused":@(paused),@"ended":@(ended),@"black":@(black),@"freeze":@(freeze),@"clients":@(wall?1:ndi?receivers(ndi,0):syphon.hasClients),@"route":route,@"error":error?:@"",@"fps":@(actual),@"drop":@(dropped),@"L":@(leftPeak),@"R":@(rightPeak),@"windows":list} mutableCopy];
+ NSMutableDictionary *result=[@{@"outputFPS":outputFPS(),@"outputLimit":@(F),@"skippedPresents":@(skippedPresents),@"primed":@(standbyReady),@"usedStandby":@(usedStandby),@"blendFrames":@(movingBlendFrames),@"fadeSeconds":@(fadeLength),@"speed":@(speed),@"decoded":@(decoded),@"loops":@(loops),@"silent":@(silent),@"mediaFailed":@(mediaFailed),@"seq":@(sequence),@"frameID":@(monitorID),@"rendered":@(frames),@"transitioning":@(hold!=nil),@"title":source,@"seeking":@(seeking),@"time":@(player?(seeking?seekTarget:seconds(player.currentTime)):source.length?(paused&&slide?(scrollDuration?scrollY:staticPauseAt):now())-entered:0),@"duration":@(player?seconds(player.currentItem.duration):scrollDuration),@"paused":@(paused),@"ended":@(ended),@"black":@(black),@"freeze":@(freeze),@"clients":@(wall?1:ndi?receivers(ndi,0):syphon.hasClients),@"route":route,@"error":error?:@"",@"fps":@(actual),@"drop":@(dropped),@"L":@(leftPeak),@"R":@(rightPeak),@"windows":list} mutableCopy];
  if([op isEqual:@"stop"]){monitorJPEG=nil;monitorID++;waitingForFrame=NO;monitorUntil=0;}
  if(a[@"monitorHz"])monitorHz=MAX(0,MIN(60,[a[@"monitorHz"] doubleValue]));
- if(monitorFrame&&(!waitingForFrame||outgoingPlayer)&&[a[@"monitor"] boolValue]){
+ if(a[@"monitorHz"]&&[a[@"monitorHz"] doubleValue]==0)monitorUntil=0;
+ if(monitorFrame&&(!waitingForFrame||outgoingPlayer||frozenFrame)&&[a[@"monitor"] boolValue]){
   if(monitorJPEG&&[a[@"lastFrame"] unsignedIntValue]!=monitorID){
    result[@"thumb"]=monitorJPEG;result[@"frameID"]=@(monitorID);
   }

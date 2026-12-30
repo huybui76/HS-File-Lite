@@ -2,6 +2,7 @@ use super::*;
 use std::fs;
 use std::hash::{Hash, Hasher};
 use std::io::{Read, Write};
+#[cfg(not(windows))]
 use std::path::PathBuf;
 use std::process::Child;
 use std::sync::Mutex;
@@ -56,8 +57,12 @@ pub fn compatible(src: &Path, cache: &Path) -> Response {
         .suffix(".mp4")
         .tempfile_in(&dir)
         .map_err(err)?;
+    #[cfg(target_os="macos")]
+    let hardware = &["-c:v", "h264_videotoolbox", "-q:v", "68"][..];
+    #[cfg(windows)]
+    let hardware = &["-c:v", "h264_mf", "-hw_encoding", "1"][..];
     for flags in [
-        &["-c:v", "h264_videotoolbox", "-q:v", "68"][..],
+        hardware,
         &[
             "-c:v", "libx264", "-threads", "2", "-preset", "veryfast", "-crf", "17",
         ][..],
@@ -159,6 +164,7 @@ mod tests {
 static GUARD: Mutex<Option<Child>> = Mutex::new(None);
 static AWAKE: Mutex<Option<Child>> = Mutex::new(None);
 static LOG: Mutex<()> = Mutex::new(());
+#[cfg(not(windows))]
 fn bundle() -> Result<PathBuf, String> {
     let exe = std::env::current_exe().map_err(err)?;
     let app = exe.ancestors().nth(3).ok_or("Không tìm thấy ứng dụng")?;
@@ -171,6 +177,12 @@ pub fn guard_main() {
     // A clean exit writes one byte. Only unexpected EOF requests a restart.
     let mut msg = [0u8; 1];
     if matches!(std::io::stdin().read(&mut msg), Ok(0)) {
+        #[cfg(windows)]
+        if let Ok(exe) = std::env::current_exe() {
+            std::thread::sleep(Duration::from_secs(4));
+            let _ = Command::new(exe).spawn();
+        }
+        #[cfg(not(windows))]
         if let Ok(app) = bundle() {
             std::thread::sleep(Duration::from_secs(4));
             let _ = Command::new("/usr/bin/open").arg(app).status();
@@ -192,7 +204,15 @@ fn child_enabled(cell: &Mutex<Option<Child>>, enable: bool, guard: bool) -> Resu
             c.arg("--hs-lite-recovery").stdin(Stdio::piped());
             c
         } else {
+            #[cfg(windows)]
+            let c = {
+                let mut c = Command::new(std::env::current_exe().map_err(err)?);
+                c.arg("--hs-lite-awake").stdin(Stdio::piped());
+                c
+            };
+            #[cfg(not(windows))]
             let mut c = Command::new("/usr/bin/caffeinate");
+            #[cfg(not(windows))]
             c.args(["-di", "-w", &std::process::id().to_string()]);
             c
         };
@@ -220,7 +240,9 @@ pub fn shutdown() {
     let _ = child_enabled(&GUARD, false, true);
     let _ = child_enabled(&AWAKE, false, false);
 }
+#[cfg(not(windows))]
 const LOGIN: &str = "studio.hs.hsfilelite.login";
+#[cfg(not(windows))]
 fn login_path() -> Result<PathBuf, String> {
     Ok(
         PathBuf::from(std::env::var_os("HOME").ok_or("Thiếu thư mục người dùng")?)
@@ -228,6 +250,7 @@ fn login_path() -> Result<PathBuf, String> {
             .join(format!("{LOGIN}.plist")),
     )
 }
+#[cfg(not(windows))]
 fn set_login(file: &Path, app: &Path, enabled: bool) -> Result<(), String> {
     if file.exists()
         && !fs::read_to_string(file)
@@ -344,7 +367,11 @@ pub fn service(a: &Value, base: &Path) -> Response {
         "fallbackImage" => Ok(json!(rfd::FileDialog::new()
             .add_filter("PNG, JPEG", &["png", "jpg", "jpeg"])
             .pick_file())),
+        #[cfg(windows)]
+        "loginState" | "login" => crate::windows_host::login(a),
+        #[cfg(not(windows))]
         "loginState" => Ok(json!(login_path()?.exists())),
+        #[cfg(not(windows))]
         "login" => {
             set_login(&login_path()?, &bundle()?, a["enabled"] == true)?;
             Ok(Value::Null)
@@ -364,9 +391,9 @@ pub fn service(a: &Value, base: &Path) -> Response {
         "openLog" => {
             fs::create_dir_all(&dir).map_err(err)?;
             summary(&dir)?;
-            Command::new("/usr/bin/open")
+            Command::new(if cfg!(windows) {"explorer.exe"} else {"/usr/bin/open"})
                 .arg(&dir)
-                .status()
+                .spawn()
                 .map_err(err)?;
             Ok(json!(dir))
         }

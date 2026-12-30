@@ -1,0 +1,17 @@
+{
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "create": false,
+        "title": "HS File Lite · 0.6.7",
+        "width": 1380,
+        "height": 860,
+        "minWidth": 900,
+        "minHeight": 600,
+        "backgroundThrottling": "disabled",
+        "backgroundColor": "#152337"
+      }
+    ]
+  }
+}

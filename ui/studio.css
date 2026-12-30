@@ -357,20 +357,17 @@ body.showing #addShow{color:#dff5ff;white-space:nowrap;font-weight:600}
 #studio .moveBox .spread small{font-size:11px;line-height:1.3}
 #studio .moveBox .spread button{height:28px;min-height:28px;font-size:12px;padding:0 8px;flex:none}
 @media(max-width:1100px){#studio .moveBox .moveLine{grid-template-columns:58px minmax(42px,1fr) 52px 14px;font-size:12px;gap:4px}}
-body.v4{height:calc(100dvh - 28px)}
-#machineStats{position:fixed;inset:auto 0 0;height:28px;display:flex;justify-content:flex-end;align-items:center;padding:0 18px;gap:24px;background:#0b1625;border-top:1px solid #263a51;color:#9db6ce;font:600 12px "Segoe UI",sans-serif;font-variant-numeric:tabular-nums;letter-spacing:.35px;z-index:8}
-#machineStats>div{display:flex;align-items:center;gap:8px}
-#machineStats b{color:#e7f5ff;text-align:right;min-width:34px}
-#machineStats i{display:block;width:clamp(52px,6vw,98px);height:5px;background:#2b3c51;border-radius:3px;overflow:hidden}
-#machineStats em{display:block;height:100%;width:0;background:#60caff}
-#machineStats [data-stat=ram] em{background:#ad9aff}
-#machineStats [data-stat=gpu] em{background:#53ddb1}
-#machineStats [data-stat=fps] b{color:#60d9ff;font-size:14px;min-width:24px}
-#machineStats .high em{background:#ffab58}
+body.v4.hs{height:100dvh}
+#machineStats{display:flex;align-items:center;gap:14px;color:#9db6ce;font-size:11px;font-variant-numeric:tabular-nums;white-space:nowrap}
+#machineStats>div{display:flex;gap:4px}
+#machineStats b{color:#e7f5ff;min-width:4ch}
 #machineStats .high b{color:#ffbc75}
-@media(max-width:720px){#machineStats{gap:10px;padding:0 6px;justify-content:space-around}#machineStats i{display:none}#machineStats>div{gap:2px}}
-
-#hsnav button:not([data-n="2"]),header #settings,header #connect,header #bench,header #demo{display:none!important}
+#studio .audioSettings{display:grid;gap:7px;padding-block:6px}
+#studio .monitor.quiet{aspect-ratio:auto;height:32px;border:0}
+#studio .quick{flex-wrap:wrap}
+#studio .quick button{white-space:nowrap}
+@media(max-width:1040px){#machineStats{gap:6px;font-size:10px}}
+header #settings,header #connect,header #bench,header #demo{display:none!important}
 body.v4 header .brand{white-space:nowrap;width:auto;flex-shrink:0}
 #studio .railTools{grid-template-columns:1fr 1fr}
 #studio .rail .projectTools button{font-size:13px;padding:0 6px;height:32px;min-height:32px}
@@ -428,3 +425,116 @@ body.v4 header #sgOpen.ads{color:#77e8be;border-color:#378e77}
 #machineStats [data-stat=fps] span{white-space:nowrap}
 #studio #trimMask{position:absolute;inset:0;pointer-events:none;background:linear-gradient(to right,#616971db var(--lo),transparent var(--lo) var(--hi),#616971db var(--hi))}
 #studio [data-act=resetTrim]{padding:0 7px;font-size:12px}
+
+#studio .cueHead .kvButton{flex:none;min-width:74px;padding-inline:14px;font-weight:750}
+#studio .rail .item .kvMark{color:var(--cyan,#68caff);font-weight:750}
+
+/* Playlist folder and compact Program toolbar. */
+#studio .playlistGroup{display:flex;flex-direction:column;flex:none;min-width:0;border:1px solid var(--edge);border-radius:8px;background:#14273a}
+#studio .playlistGroup.tint-1{background:#18263d}
+#studio .playlistGroup.tint-2{background:#122a32}
+#studio .playlistGroup.tint-3{background:#21263c}
+#studio .playlistGroup.chosen{border-color:#5fbad8}
+#studio .playlistGroup .groupHead{border:0;background:transparent;gap:3px;padding:2px 3px}
+#studio .playlistGroup .groupHead button{padding-inline:4px;white-space:nowrap;flex:none}
+#studio .playlistGroup .groupHead button:first-child{flex:1;min-width:0}
+#studio .playlistGroup .groupHead .folderPlay{color:#62dbfc}
+#studio .groupItems{display:flex;flex-direction:column;gap:5px;margin:0 5px 5px 9px;padding-left:7px;border-left:1px solid #37556d}
+#studio .groupItems:empty{display:none}
+#studio .playlistGroup .groupHead .folderIcon{width:29px;min-width:29px;padding:0;justify-content:center}
+#studio .playlistGroup .groupHead .folderIcon.hot svg{color:inherit}
+@media(max-width:1000px){#studio .cueHead .kvButton{min-width:60px}}
+
+#studio .gradeBox{margin-top:5px}
+#studio .gradeControls{display:grid;gap:7px;padding-top:8px}
+#studio .gradeRow{display:grid;grid-template-columns:minmax(55px,auto) minmax(20px,1fr) auto;align-items:center;gap:3px 6px;font-size:12px}
+#studio .gradeRow>label{line-height:1.1;max-width:74px}
+#studio .gradeRow input[type=range]{width:100%;min-width:0;margin:0;accent-color:#65caff}
+#studio .grade-red input[type=range]{accent-color:#f7697b}
+#studio .grade-green input[type=range]{accent-color:#61d99b}
+#studio .grade-blue input[type=range]{accent-color:#659cff}
+#studio .gradeStep{display:flex;align-items:center;gap:2px}
+#studio .gradeStep button,#studio .gradeStep input{box-sizing:border-box;height:26px;min-height:26px;padding:0;text-align:center}
+#studio .gradeStep button{font-size:14px;min-width:21px;width:21px;justify-content:center}
+#studio .gradeStep input{width:36px;min-width:36px;appearance:textfield;font-size:12px}
+#studio .gradeStep input::-webkit-inner-spin-button,#studio .gradeStep input::-webkit-outer-spin-button{appearance:none;margin:0}
+#studio .gradeTempHint{grid-column:2;display:flex;justify-content:space-between;font-size:10px}
+#studio .gradeFooter button{white-space:nowrap;flex:none;min-height:26px}
+
+#studio #scrub{z-index:2;touch-action:none}
+
+/* Playlist density and thumbnail grids. Folder headers and Kv span the full list. */
+#studio .rail>.spread{flex-wrap:wrap;gap:4px}
+#studio .railModes.segments{width:108px;flex:none}
+#studio .railModes button{width:27px;height:28px;padding:0;justify-content:center}
+#studio .railModes svg{width:15px;height:15px}
+#studio .rail>.spread .savedShow{font-size:10px}
+#studio .rail .list{overflow-x:hidden;flex-direction:column}
+#studio .rail .list:is(.view-compact,.view-two,.view-three){gap:4px}
+#studio .groupItems,.railUngrouped{min-width:0}
+#studio .rail .railUngrouped{display:flex;flex-direction:column;gap:6px}
+#studio .rail .railUngrouped:empty{display:none}
+#studio .rail :is(.view-two,.view-three) :is(.groupItems,.railUngrouped){display:grid;gap:4px}
+#studio .rail .view-two :is(.groupItems,.railUngrouped){grid-template-columns:repeat(2,minmax(0,1fr))}
+#studio .rail .view-three :is(.groupItems,.railUngrouped){grid-template-columns:repeat(3,minmax(0,1fr))}
+#studio .rail .view-compact :is(.groupItems,.railUngrouped){gap:0}
+#studio .showDesk .rail .list .item:is(.denseRow,.tileRow){position:relative;min-height:0}
+#studio .showDesk .rail .list .item.denseRow{grid-template-columns:var(--digits,3ch) 32px minmax(0,1fr) auto;gap:4px;height:32px;padding:2px 4px;border-color:transparent;border-bottom-color:#2a4055;border-radius:4px}
+#studio .showDesk .rail .list .item.denseRow.sel{border-color:#70cfff}
+#studio .showDesk .rail .list .item.denseRow.live:after{left:auto;right:2px;top:3px;width:5px;height:5px}
+#studio .rail .denseRow b,#studio .rail .tileRow b{font-size:11px;line-height:1.25;margin:0;padding:0}
+#studio .rail .denseRow small,#studio .rail .tileRow small{font-size:10px;line-height:1.15}
+#studio .rail :is(.denseRow,.tileRow) .railDuration{font-variant-numeric:tabular-nums;color:#b4cbe0}
+#studio .rail .railThumb{display:grid;place-items:center;min-width:0;overflow:hidden;aspect-ratio:16/9;background:#0c1829;border-radius:3px}
+#studio .showDesk .rail .railThumb img{display:block;width:100%;height:100%;max-height:none;object-fit:cover;border-radius:0}
+#studio .showDesk .rail .list .item.tileRow{grid-template-columns:minmax(0,1fr);gap:0;padding:0;overflow:hidden;border-radius:5px}
+#studio .rail .tileRow .railThumb{width:100%;border-radius:0}
+#studio .rail .tileRow .ordinal{position:absolute;top:2px;left:2px;padding:1px 3px;background:#0d1c30e8;color:#e7f5ff;border-radius:3px}
+#studio .rail .tileRow .railDuration{position:absolute;bottom:20px;right:2px;padding:1px 3px;background:#0d1c30e8;border-radius:3px}
+#studio .rail .tileRow b{display:block;height:18px;padding:2px 4px;text-align:left}
+#studio .rail .tileRow.live:after{right:3px;top:3px;width:6px;height:6px}
+#studio .rail .item.kvPinned{background:#123149;box-shadow:inset 2px 0 #5dcaff}
+/* Output and per-clip geometry. The editor lives below Preview transport. */
+#studio .moveBox .moveLine{grid-template-columns:minmax(60px,auto) minmax(24px,1fr) 66px 16px;gap:4px}
+#studio .imageNumber{display:flex;min-width:0;align-items:stretch}
+#studio .imageNumber input[type=number]{width:100%;min-width:0;height:29px;min-height:29px;padding:0 4px;text-align:right;font-variant-numeric:tabular-nums;appearance:textfield}
+#studio .imageNumber input::-webkit-inner-spin-button,#studio .imageNumber input::-webkit-outer-spin-button{appearance:none;margin:0}
+#studio .imageArrows{display:grid;align-content:center;flex:0 0 16px;margin-left:2px}
+#studio .imageArrows button{height:14px;min-height:14px;width:16px;min-width:0;padding:0;font-size:10px;line-height:1;justify-content:center;border-radius:3px}
+#studio .gradeRow .imageNumber{width:61px}
+#studio .clipProperties{flex:none;border:1px solid var(--edge);border-radius:8px;background:#112238}
+#studio .clipProperties summary{padding:8px 10px;font-weight:650}
+#studio .clipPropertyColumns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;padding:0 7px}
+#studio .clipPropertyColumns section{min-width:0;border:1px solid var(--edge);border-radius:6px;padding:7px}
+#studio .clipPropertyColumns h4{font-size:12px;margin:0 0 6px}
+#studio .clipPropertyColumns .segments button{height:26px;min-height:26px;padding-inline:2px;font-size:12px}
+#studio .clipFieldGrid{display:grid;gap:5px;margin-top:6px}
+#studio .clipField{display:grid;grid-template-columns:minmax(52px,auto) minmax(24px,1fr) 60px 14px;align-items:center;gap:4px;font-size:11px;min-width:0}
+#studio .clipField>input[type=range]{width:100%;min-width:0;margin:0}
+#studio .clipField small{font-size:10px}
+#studio .clipPropertyFoot{padding:5px 7px}
+#studio .clipPropertyFoot button{height:27px;min-height:27px;padding:0 6px;font-size:12px}
+#studio .screen{overflow:hidden}
+@media(max-width:1040px) and (min-width:761px){#studio .clipPropertyColumns{grid-template-columns:1fr}}
+
+#studio .programVolume{gap:8px}
+#studio .volumeControl{display:inline-flex;align-items:center;gap:5px;width:clamp(80px,23%,145px);min-width:0}
+#studio .volumeControl input[type=range]{flex:1 1 0;width:0;min-width:0;margin:0}
+#studio .volumePercent{min-width:4ch;text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+#studio .programVolume .volumeControl{width:54%;max-width:155px}
+
+#studio .screenRates{gap:6px;flex-wrap:wrap;font-size:12px}
+#studio .screenRates span,#studio .screenRates label{white-space:nowrap}
+#studio .screenRates label{display:inline-flex;align-items:center;gap:4px}
+#studio .screenRates select{width:auto;min-height:28px;padding:0 23px 0 5px}
+
+body.v4.hs #hsnav{gap:5px;height:auto;align-self:center}
+body.v4.hs #hsnav button{padding:0 10px;font-size:13px;height:32px;min-height:32px;white-space:nowrap;border:1px solid #35516a;border-radius:8px;background:#142539}
+body.v4.hs #hsnav button:hover{border-color:#68cbff}
+
+#studio .monitorSetting{font-size:12px;gap:4px;flex-wrap:wrap;color:#b6cce0}
+#studio .monitorSetting label{display:flex;align-items:center;gap:5px}
+#studio .monitorSetting select{width:auto;min-height:28px;height:28px;padding:0 23px 0 6px;font-size:12px}
+#studio .monitor canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+#studio .monitor.quiet canvas{display:none}
+#studio .screen canvas#program{width:100%;height:100%;object-fit:contain}

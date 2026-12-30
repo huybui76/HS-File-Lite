@@ -1,4 +1,13 @@
-# HS File Lite 0.6.2 cho macOS Apple Silicon
+# HS File Lite
+
+| Hệ điều hành | Bộ cài |
+| --- | --- |
+| Windows x64 | [0.6.7 · Rust](https://github.com/huybui76/HS-File-Lite/releases/download/v0.6.7/HS-File-Lite-0.6.7-Windows-x64-Rust-Setup.exe) |
+| macOS Apple Silicon | [0.6.2 · DMG](https://github.com/huybui76/HS-File-Lite/releases/tag/v0.6.2) |
+
+## Windows
+
+Chạy bộ cài EXE. Nếu máy chưa có Microsoft Edge WebView2, trình cài đặt cần kết nối Internet để tải thành phần này. Mã nguồn Windows nằm trong `src-tauri`, `ui` và `windows`. Khi đóng gói, `windows/package-rust.py` cần FFmpeg và FFprobe từ thư mục `HS File/Windows/app/bin` của dự án HS File trên máy dựng.
 
 ## Dùng trên Mac
 

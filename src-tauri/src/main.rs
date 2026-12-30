@@ -1,5 +1,9 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod signage;
+#[cfg(windows)]
+mod windows_host;
+#[cfg(windows)]
+mod windows_playback;
 mod arena;mod studio;
 mod document_images;
 mod convert;
@@ -16,10 +20,23 @@ use std::{
 static CANCEL: AtomicBool = AtomicBool::new(false);
 static BUSY: AtomicBool = AtomicBool::new(false);
 fn tool(name: &str) -> Result<Command, String> {
-    for dir in ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"] {
-        let p = Path::new(dir).join(name);
+    #[cfg(windows)]
+    let directories = {
+        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+        let root = exe.parent().ok_or("Không tìm thấy thư mục ứng dụng")?;
+        [root.join("bin"), root.to_owned()]
+    };
+    #[cfg(not(windows))]
+    let directories = ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"].map(std::path::PathBuf::from);
+    for dir in directories {
+        let p = dir.join(if cfg!(windows) { format!("{name}.exe") } else { name.to_owned() });
         if p.is_file() {
             let mut c = Command::new(p);
+            #[cfg(windows)]
+            {
+                use std::os::windows::process::CommandExt;
+                c.creation_flags(0x08000000);
+            }
             c.args(["-v", "error", "-protocol_whitelist", "file,pipe"]);
             return Ok(c);
         }
@@ -212,15 +229,20 @@ async fn benchmark(
 extern "C" fn on_normal_exit(){signage::shutdown()}
 fn main() {
     if std::env::args().nth(1).as_deref()==Some("--hs-lite-recovery"){signage::guard_main();return}
+    #[cfg(windows)]
+    if std::env::args().nth(1).as_deref()==Some("--hs-lite-awake"){windows_host::awake();return}
     unsafe{libc::atexit(on_normal_exit);}
     tauri::Builder::default()
         .manage(std::sync::Mutex::new(preview::Preview::default()))
-        .setup(|app|{let _=document_images::clean_orphaned_exports(app.handle());Ok(())})
+        .setup(|app|{
+            #[cfg(windows)]
+            windows_host::setup(app)?;
+            let _=document_images::clean_orphaned_exports(app.handle());Ok(())})
         .manage(convert::ConvertState::default())
         .manage(document_images::DocumentStore::default())
         .on_window_event(|w,e| {
             use tauri::Manager;
-            if matches!(e,tauri::WindowEvent::Destroyed) {
+            if w.label()=="main" && matches!(e,tauri::WindowEvent::Destroyed) {
                 signage::shutdown();studio::shutdown();convert::shutdown(&w.state::<convert::ConvertState>());
                 let _=document_images::document_cancel_export(w.state());
             }

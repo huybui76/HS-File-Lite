@@ -1,6 +1,8 @@
 use super::*;
 use arena::stamp;
-use std::{fs, os::unix::process::CommandExt, process::Child};
+use std::{fs, process::Child};
+#[cfg(unix)]
+use std::os::unix::process::CommandExt;
 type R = Result<Value, String>;
 fn io(e: std::io::Error) -> String {
     e.to_string()
@@ -162,6 +164,7 @@ fn wait(token: &str, mut children: Vec<Child>) -> Result<(), String> {
     }
 }
 fn child(c: &mut Command, low: bool) -> Result<Child, String> {
+    #[cfg(unix)]
     if low {
         unsafe {
             c.pre_exec(|| {
@@ -169,6 +172,11 @@ fn child(c: &mut Command, low: bool) -> Result<Child, String> {
                 Ok(())
             });
         }
+    }
+    #[cfg(windows)]
+    if low {
+        use std::os::windows::process::CommandExt;
+        c.creation_flags(0x08000000 | 0x00004000);
     }
     c.spawn().map_err(io)
 }
@@ -299,8 +307,10 @@ pub fn convert(a: &Value) -> R {
     let frames = m["frames"].as_f64().unwrap_or_default();
     let need =
         (w * h) as f64 * frames.max(fps * dur).max(1.) * 1.1 + dur * rate as f64 * 16. + 16777216.;
+    #[cfg(unix)]
     let disk =
         std::ffi::CString::new(dir.as_os_str().as_encoded_bytes()).map_err(|_| "Sai thư mục")?;
+    #[cfg(unix)]
     unsafe {
         let mut stat = std::mem::zeroed();
         if libc::statvfs(disk.as_ptr(), &mut stat) != 0
@@ -308,6 +318,10 @@ pub fn convert(a: &Value) -> R {
         {
             return Err("Không đủ dung lượng dự phòng".into());
         }
+    }
+    #[cfg(windows)]
+    if crate::windows_host::free_bytes(&dir)? < need as u64 {
+        return Err("Không đủ dung lượng dự phòng".into());
     }
     let tmp = tempfile::Builder::new()
         .prefix(".hs-file-")
@@ -388,7 +402,7 @@ pub fn convert(a: &Value) -> R {
         let mut exe = std::env::current_exe().map_err(io)?;
         exe.set_file_name("hs-alpha");
         if !exe.is_file() {
-            exe = env!("HS_ALPHA").into()
+            exe = option_env!("HS_ALPHA").ok_or("Bộ mã hóa DXV alpha chưa có trên Windows")?.into()
         }
         match child(
             Command::new(exe)
@@ -476,6 +490,8 @@ pub fn convert(a: &Value) -> R {
                 Err(std::io::Error::last_os_error())
             }
         };
+        #[cfg(not(target_os = "macos"))]
+        let result = std::fs::hard_link(&dst, &path);
         match result {
             Ok(()) => {
                 return Ok(
