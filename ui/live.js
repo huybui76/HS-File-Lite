@@ -349,7 +349,7 @@ function setupScreen(){
  const logo=document.querySelector('.brand').outerHTML;
  document.body.classList.add('v4');
  document.body.innerHTML=`
- <header data-tauri-drag-region>${logo}<small class="version">0.6.7</small><div class="space" data-tauri-drag-region></div>
+ <header data-tauri-drag-region>${logo}<small class="version">0.7.0</small><div class="space" data-tauri-drag-region></div>
  <button id="demo">＋ Thêm file</button><button id="avc">${icon('folder')} Mở .avc</button><button id="bench">${icon('clock')} Đo file thật</button>
  <button id="connect"></button><button id="settings" class="icon" aria-label="Cài đặt" title="Cài đặt">${icon('settings')}</button></header>
  <main><div class="overview">
@@ -526,7 +526,7 @@ function settingsReal(){
  }
 }
 function boot(){
- document.title='HS File Lite · 0.6.7';setupScreen();
+ document.title='HS File Lite · 0.7.0';setupScreen();
  files=[];chosen.clear();connected=false;cfg.live=cfg.auto=false;
  try{
  const old=JSON.parse(localStorage.getItem('hs-library-4')||localStorage.getItem('hs-library-3'));

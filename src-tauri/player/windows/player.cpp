@@ -1,12 +1,13 @@
+#define _WIN32_WINNT 0x0A00
 #define NOMINMAX
 #include <windows.h>
 #include <timeapi.h>
 #include <d3d11.h>
 #include <d3dcompiler.h>
 #include <dxgi1_3.h>
-#include <mfapi.h>
-#include <mfidl.h>
-#include <mfmediaengine.h>
+
+
+
 #include <mmdeviceapi.h>
 #include <functiondiscoverykeys_devpkey.h>
 #include <wrl/client.h>
@@ -32,38 +33,92 @@ struct MediaInfo {
     int paused, ended, seeking;
     long error;
 };
-struct Notice final : IMFMediaEngineNotify {
-    volatile LONG refs = 1;
-    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID iid, void** value) override {
-        if (!value) return E_POINTER;
-        *value = nullptr;
-        if (iid != __uuidof(IUnknown) && iid != __uuidof(IMFMediaEngineNotify)) return E_NOINTERFACE;
-        *value = static_cast<IMFMediaEngineNotify*>(this);
-        AddRef();
-        return S_OK;
-    }
-    ULONG STDMETHODCALLTYPE AddRef() override { return InterlockedIncrement(&refs); }
-    ULONG STDMETHODCALLTYPE Release() override {
-        const auto n = InterlockedDecrement(&refs);
-        if (!n) delete this;
-        return n;
-    }
-    HRESULT STDMETHODCALLTYPE EventNotify(DWORD event, DWORD_PTR param, DWORD) override {
-        if (event == MF_MEDIA_ENGINE_EVENT_NOTIFYSTABLESTATE) SetEvent(reinterpret_cast<HANDLE>(param));
-        return S_OK;
-    }
-};
 struct Surface {
     ComPtr<ID3D11Texture2D> texture;
     ComPtr<ID3D11ShaderResourceView> resource;
     ComPtr<ID3D11RenderTargetView> target;
     unsigned width = 0, height = 0;
 };
+#include <mpv/client.h>
+#include <mpv/render.h>
+#include <string>
+#include <vector>
+#include <atomic>
+#include <cstdint>
+static std::string utf8(const wchar_t* name) {
+    int size=WideCharToMultiByte(CP_UTF8,WC_ERR_INVALID_CHARS,name,-1,nullptr,0,nullptr,nullptr);
+    if(size<=1)return {};
+    std::string result(size,0);
+    WideCharToMultiByte(CP_UTF8,WC_ERR_INVALID_CHARS,name,-1,result.data(),size,nullptr,nullptr);
+    result.resize(size-1);
+    return result;
+}
+static bool software_only(){return GetEnvironmentVariableW(L"HS_LITE_CPU",nullptr,0)>0;}
 struct Source {
-    ComPtr<IMFMediaEngine> media;
+    mpv_handle* player=nullptr;
+    mpv_render_context* renderer=nullptr;
     Surface frame;
-    unsigned decoded = 0;
-    ~Source() { if (media) media->Shutdown(); }
+    unsigned decoded=0;
+    bool loaded=false, direct=false, failed=false;
+    std::atomic<bool> repaint{true};
+    std::vector<unsigned char> rgba;
+    std::string endpoint;
+    double lastVolume=-1,lastRate=-1;
+    int muted=1;
+    ~Source(){
+        if(renderer){mpv_render_context_set_update_callback(renderer,nullptr,nullptr);mpv_render_context_free(renderer);}
+        if(player)mpv_terminate_destroy(player);
+    }
+    void pump(){
+        if(!player)return;
+        while(auto* event=mpv_wait_event(player,0)){
+            if(event->event_id==MPV_EVENT_NONE)break;
+            if(event->event_id==MPV_EVENT_FILE_LOADED)loaded=true;
+            if(event->event_id==MPV_EVENT_END_FILE && event->data &&
+               static_cast<mpv_event_end_file*>(event->data)->reason==MPV_END_FILE_REASON_ERROR) failed=true;
+        }
+    }
+    template<typename T> T get(const char* key,mpv_format fmt,T initial){
+        T value=initial;return mpv_get_property(player,key,fmt,&value)<0?initial:value;
+    }
+    HRESULT open(ID3D11Device* dev,const wchar_t* path){
+        auto file=utf8(path);
+        if(file.empty())return E_INVALIDARG;
+        player=mpv_create();if(!player)return E_FAIL;
+        for(auto entry:{"config=no","load-scripts=no","input-default-bindings=no","input-vo-keyboard=no","osc=no","osd-level=0","sub-auto=no","audio-file-auto=no","keep-open=yes","idle=yes","pause=yes","mute=yes","vo=libmpv","terminal=no","audio-display=no","hwdec-software-fallback=1","ytdl=no","load-unsafe-playlists=no"}){
+            std::string option=entry;auto sep=option.find('=');
+            mpv_set_option_string(player,option.substr(0,sep).c_str(),option.c_str()+sep+1);
+        }
+        mpv_set_option_string(player,"hwdec",software_only()?"no":"auto-safe");
+        if(mpv_initialize(player)<0)return E_FAIL;
+        char gpu[]="d3d11",cpu[]="sw";
+        struct {void* device;} init{dev};
+        mpv_render_param hw[]={{MPV_RENDER_PARAM_API_TYPE,gpu},{MPV_RENDER_PARAM_D3D11_INIT_PARAMS,&init},{}};
+        mpv_render_param sw[]={{MPV_RENDER_PARAM_API_TYPE,cpu},{}};
+        direct=!software_only()&&mpv_render_context_create(&renderer,player,hw)>=0;
+        if(!direct){
+            renderer=nullptr;
+            if(mpv_render_context_create(&renderer,player,sw)<0)return E_FAIL;
+            mpv_set_property_string(player,"hwdec",software_only()?"no":"auto-copy");
+        }
+        mpv_render_context_set_update_callback(renderer,[](void* p){static_cast<Source*>(p)->repaint.store(true);},this);
+        const char* args[]={"loadfile",file.c_str(),"replace",nullptr};
+        return mpv_command(player,args)<0?E_FAIL:S_OK;
+    }
+    HRESULT paint(ID3D11DeviceContext* context){
+        int block=0;
+        int size[]={int(frame.width),int(frame.height)};
+        size_t stride=(size_t(size[0])*4+63)&~size_t(63);
+        struct {void* tex;} target{frame.texture.Get()};
+        char format[]="bgr0";
+        mpv_render_param hw[]={{MPV_RENDER_PARAM_D3D11_FBO,&target},{MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME,&block},{}};
+        if(!direct)rgba.resize(stride*size[1]+64);
+        auto data=direct?nullptr:reinterpret_cast<void*>((uintptr_t(rgba.data())+63)&~uintptr_t(63));
+        mpv_render_param sw[]={{MPV_RENDER_PARAM_SW_SIZE,size},{MPV_RENDER_PARAM_SW_FORMAT,format},{MPV_RENDER_PARAM_SW_STRIDE,&stride},{MPV_RENDER_PARAM_SW_POINTER,data},{MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME,&block},{}};
+        if(mpv_render_context_render(renderer,direct?hw:sw)<0)return E_FAIL;
+        if(!direct)context->UpdateSubresource(frame.texture.Get(),0,nullptr,data,UINT(stride),0);
+        decoded++;return S_OK;
+    }
 };
 static const char shader[] = R"(
 cbuffer Settings : register(b0) {
@@ -83,10 +138,10 @@ float3 layer(Texture2D t, float2 xy, int n) {
  float3 p=float3(xy, 1);
  float2 uv=float2(dot(p,rows[n*2].xyz),dot(p,rows[n*2+1].xyz));
  if (any(uv<0) || any(uv>1)) return 0;
- float4 rgba=t.Sample(sampleLinear,uv);
+ float4 rgba=t.SampleLevel(sampleLinear,uv,0);
  if (blend.z==0) return rgba.rgb * lerp(1,rgba.a,gains[n].w);
- float3 linearRgb=pow(max(rgba.rgb,0),2.2);
- return saturate(linearRgb * gains[n].rgb + offsets[n].rgb) * lerp(1,rgba.a,gains[n].w);
+ float3 linearRGB=pow(max(rgba.rgb,0),2.2);
+ return saturate(linearRGB * gains[n].rgb + offsets[n].rgb) * lerp(1,rgba.a,gains[n].w);
 }
 float4 ps(Varying i) : SV_Target {
  float3 rgb=layer(a,i.uv,0);
@@ -96,13 +151,13 @@ float4 ps(Varying i) : SV_Target {
 }
 )";
 struct Engine {
-    bool com = false, mf = false;
+    bool com = false;
     HWND window = nullptr;
     HMONITOR monitor = nullptr;
     ComPtr<ID3D11Device> device;
     ComPtr<ID3D11DeviceContext> context;
-    ComPtr<IMFDXGIDeviceManager> manager;
-    ComPtr<IMFMediaEngineClassFactory> media_factory;
+
+
     ComPtr<IDXGIFactory2> factory;
     ComPtr<IDXGISwapChain1> chain;
     ComPtr<ID3D11Texture2D> back_buffer;
@@ -122,27 +177,23 @@ struct Engine {
         close_output();
         devices.Reset();
         endpoints.Reset();
-        media_factory.Reset();
-        manager.Reset();
-        if (mf) MFShutdown();
+
+
+
         if (com) CoUninitialize();
     }
     HRESULT init() {
         CHECK(CoInitializeEx(nullptr, COINIT_MULTITHREADED));
         com = true;
-        CHECK(MFStartup(MF_VERSION));
-        mf = true;
-        CHECK(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr,
-              D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_VIDEO_SUPPORT,
-              nullptr, 0, D3D11_SDK_VERSION, &device, nullptr, &context));
+        auto create=[&](D3D_DRIVER_TYPE driver,UINT flags){
+            return D3D11CreateDevice(nullptr,driver,nullptr,D3D11_CREATE_DEVICE_BGRA_SUPPORT|flags,
+                nullptr,0,D3D11_SDK_VERSION,device.ReleaseAndGetAddressOf(),nullptr,context.ReleaseAndGetAddressOf());
+        };
+        if(FAILED(create(D3D_DRIVER_TYPE_HARDWARE,D3D11_CREATE_DEVICE_VIDEO_SUPPORT))&&
+           FAILED(create(D3D_DRIVER_TYPE_HARDWARE,0)))CHECK(create(D3D_DRIVER_TYPE_WARP,0));
         ComPtr<ID3D10Multithread> locking;
         CHECK(device.As(&locking));
         locking->SetMultithreadProtected(TRUE);
-        UINT token;
-        CHECK(MFCreateDXGIDeviceManager(&token, &manager));
-        CHECK(manager->ResetDevice(device.Get(), token));
-        CHECK(CoCreateInstance(CLSID_MFMediaEngineClassFactory, nullptr, CLSCTX_INPROC_SERVER,
-                               IID_PPV_ARGS(&media_factory)));
         ComPtr<IDXGIDevice> dxgi;
         ComPtr<IDXGIAdapter> adapter;
         CHECK(device.As(&dxgi));
@@ -189,44 +240,18 @@ struct Engine {
         return S_OK;
     }
 
-    HRESULT open_video(Source& source, const wchar_t* url) {
-        ComPtr<IMFAttributes> attributes;
-        CHECK(MFCreateAttributes(&attributes, 4));
-        ComPtr<IMFMediaEngineNotify> callback;
-        callback.Attach(new (std::nothrow) Notice);
-        if (!callback) return E_OUTOFMEMORY;
-        CHECK(attributes->SetUnknown(MF_MEDIA_ENGINE_CALLBACK, callback.Get()));
-        CHECK(attributes->SetUnknown(MF_MEDIA_ENGINE_DXGI_MANAGER, manager.Get()));
-        CHECK(attributes->SetUINT32(MF_MEDIA_ENGINE_VIDEO_OUTPUT_FORMAT, format));
-        CHECK(media_factory->CreateInstance(MF_MEDIA_ENGINE_REAL_TIME_MODE, attributes.Get(), &source.media));
-        CHECK(source.media->SetMuted(TRUE));
-        BSTR uri = SysAllocString(url);
-        if (!uri) return E_OUTOFMEMORY;
-        HRESULT hr = source.media->SetSource(uri);
-        SysFreeString(uri);
-        return hr;
+    HRESULT video_frame(Source& source, bool) {
+        if(!source.renderer||!source.loaded)return S_FALSE;
+        if(!source.repaint.exchange(false)&&source.decoded)return S_FALSE;
+        uint64_t flags=mpv_render_context_update(source.renderer);
+        if(!(flags&MPV_RENDER_UPDATE_FRAME)&&source.decoded)return S_FALSE;
+        auto w=source.get<int64_t>("dwidth",MPV_FORMAT_INT64,0);
+        auto h=source.get<int64_t>("dheight",MPV_FORMAT_INT64,0);
+        if(w<=0||h<=0||w>16384||h>16384)return S_FALSE;
+        if(source.frame.width!=w||source.frame.height!=h)
+            CHECK(make_surface(source.frame,unsigned(w),unsigned(h)));
+        return source.paint(context.Get());
     }
-
-    HRESULT video_frame(Source& source, bool prime) {
-        if (!source.media || source.media->GetReadyState() < MF_MEDIA_ENGINE_READY_HAVE_CURRENT_DATA)
-            return S_FALSE;
-        LONGLONG stamp;
-        HRESULT hr = source.media->OnVideoStreamTick(&stamp);
-        if (FAILED(hr)) return hr;
-        if (hr != S_OK && !prime) return S_FALSE;
-        DWORD w = 0, h = 0;
-        CHECK(source.media->GetNativeVideoSize(&w, &h));
-        if (!w || !h) return S_FALSE;
-        if (source.frame.width != w || source.frame.height != h) {
-            CHECK(make_surface(source.frame,w,h));
-        }
-        RECT rect = {0,0,static_cast<LONG>(w),static_cast<LONG>(h)};
-        MFARGB border = {0,0,0,255};
-        hr = source.media->TransferVideoFrame(source.frame.texture.Get(), nullptr, &rect, &border);
-        if (hr == S_OK) ++source.decoded;
-        return hr;
-    }
-
     void draw(Surface& dest, ID3D11ShaderResourceView* a, ID3D11ShaderResourceView* b, const Params& params) {
         ID3D11RenderTargetView* view = dest.target.Get();
         D3D11_VIEWPORT viewport = {0,0,float(dest.width),float(dest.height),0,1};
@@ -294,7 +319,8 @@ struct Engine {
     HRESULT present() {
         if (!chain) return S_FALSE;
         if (!IsWindow(window)) return HRESULT_FROM_WIN32(ERROR_DEVICE_NOT_CONNECTED);
-        MONITORINFO info = {sizeof(info)};
+        MONITORINFO info = {};
+        info.cbSize = sizeof(info);
         if (MonitorFromWindow(window, MONITOR_DEFAULTTONULL) != monitor ||
             !GetMonitorInfoW(monitor, &info) ||
             info.rcMonitor.left != x || info.rcMonitor.top != y ||
@@ -324,7 +350,7 @@ struct Engine {
             D3D11_MAPPED_SUBRESOURCE mapped;
             const HRESULT hr = context->Map(staging.Get(), 0, D3D11_MAP_READ, D3D11_MAP_FLAG_DO_NOT_WAIT, &mapped);
             if (hr == DXGI_ERROR_WAS_STILL_DRAWING) return S_FALSE;
-            CHECK(hr);
+            if (FAILED(hr)) return hr;
             for (unsigned row=0; row<h; ++row)
                 std::memcpy(pixels+row*w*4, static_cast<unsigned char*>(mapped.pData)+row*mapped.RowPitch,w*4);
             context->Unmap(staging.Get(),0);
@@ -361,7 +387,7 @@ void hs_pump() {
 long hs_video(Engine* e, const wchar_t* url, Source** out) {
     auto source = std::unique_ptr<Source>(new (std::nothrow) Source);
     if (!source) return E_OUTOFMEMORY;
-    CHECK(e->open_video(*source,url));
+    CHECK(source->open(e->device.Get(),url));
     *out = source.release();
     return S_OK;
 }
@@ -377,32 +403,50 @@ long hs_image(Engine* e, const unsigned char* rgba, unsigned w, unsigned h, Sour
 void hs_source_free(Source* s) { delete s; }
 void hs_dimensions(Source* s, unsigned* w, unsigned* h) { *w=s->frame.width; *h=s->frame.height; }
 long hs_frame(Engine* e, Source* s, int prime) { return e->video_frame(*s,prime!=0); }
-int hs_ready(Source* s) { return s->media ? s->media->GetReadyState() : 4; }
+int hs_ready(Source* s){s->pump();return !s->player||s->loaded?4:0;}
 MediaInfo hs_info(Source* s) {
-    MediaInfo result = {};
-    result.decoded = s->decoded;
-    if (!s->media) return result;
-    result.time = s->media->GetCurrentTime();
-    result.duration = s->media->GetDuration();
-    result.paused = s->media->IsPaused();
-    result.ended = s->media->IsEnded();
-    result.seeking = s->media->IsSeeking();
-    ComPtr<IMFMediaError> error;
-    if (s->media->GetError(&error) == S_OK && error)
-        result.error = FAILED(error->GetExtendedErrorCode()) ? error->GetExtendedErrorCode() : E_FAIL;
+    MediaInfo result={};result.decoded=s->decoded;
+    if(!s->player)return result;
+    s->pump();
+    if(s->failed)result.error=E_FAIL;
+    if(!s->loaded)return result;
+    result.time=s->get("time-pos",MPV_FORMAT_DOUBLE,0.);
+    result.duration=s->get("duration",MPV_FORMAT_DOUBLE,0.);
+    result.paused=s->get("pause",MPV_FORMAT_FLAG,1);
+    result.ended=s->get("eof-reached",MPV_FORMAT_FLAG,0);
+    result.seeking=s->get("seeking",MPV_FORMAT_FLAG,0);
     return result;
 }
-long hs_play(Source* s, int play) { return play ? s->media->Play() : s->media->Pause(); }
-long hs_seek(Source* s, double t) { return s->media->SetCurrentTime(t); }
-long hs_audio(Source* s, double volume, double rate, int muted, const wchar_t* endpoint) {
-    if (!s->media) return S_OK;
-    CHECK(s->media->SetVolume(volume));
-    CHECK(s->media->SetPlaybackRate(rate));
-    CHECK(s->media->SetMuted(muted));
-    if (endpoint) {
-        ComPtr<IMFMediaEngineAudioEndpointId> output;
-        CHECK(s->media.As(&output));
-        CHECK(output->SetAudioEndpointId(endpoint[0] ? endpoint : nullptr));
+long hs_play(Source* s,int play){
+    int paused=!play;
+    return mpv_set_property(s->player,"pause",MPV_FORMAT_FLAG,&paused)<0?E_FAIL:S_OK;
+}
+long hs_seek(Source* s,double pos){
+    if(mpv_set_property(s->player,"time-pos",MPV_FORMAT_DOUBLE,&pos)<0)return E_FAIL;
+    s->decoded=0;return S_OK;
+}
+long hs_audio(Source* s,double volume,double rate,int muted,const wchar_t* endpoint){
+    if(!s->player)return S_OK;
+    if(endpoint){
+        auto uid=utf8(endpoint);
+        if(uid!=s->endpoint){
+            std::string output=uid.empty()?"auto":"wasapi/"+uid;
+            if(mpv_set_property_string(s->player,"audio-device",output.c_str())<0)return E_FAIL;
+            s->endpoint=uid;
+        }
+    }
+    if(s->lastVolume!=volume){
+        double percent=volume*100;
+        if(mpv_set_property(s->player,"volume",MPV_FORMAT_DOUBLE,&percent)<0)return E_FAIL;
+        s->lastVolume=volume;
+    }
+    if(s->lastRate!=rate){
+        if(mpv_set_property(s->player,"speed",MPV_FORMAT_DOUBLE,&rate)<0)return E_FAIL;
+        s->lastRate=rate;
+    }
+    if(s->muted!=muted){
+        if(mpv_set_property(s->player,"mute",MPV_FORMAT_FLAG,&muted)<0)return E_FAIL;
+        s->muted=muted;
     }
     return S_OK;
 }

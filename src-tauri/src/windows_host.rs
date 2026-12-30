@@ -71,7 +71,13 @@ pub fn screen_info(app: &AppHandle, display: &str) -> Result<(i32, i32, u32, u32
 }
 
 pub fn setup(app: &mut App) -> tauri::Result<()> {
-    WebviewWindowBuilder::from_config(app, &app.config().app.windows[0])?
+    let mut builder=WebviewWindowBuilder::from_config(app, &app.config().app.windows[0])?;
+    if std::env::args().nth(1).as_deref()==Some("--hs-check-show") {
+        let files:Vec<String>=std::env::args().skip(2).collect();
+        let testdir=tempfile::tempdir().expect("test profile").keep();
+        builder=builder.data_directory(testdir).visible(false).initialization_script(format!("window.hsTestFiles={};",json!(files)));
+    }
+    builder
         .additional_browser_args("--autoplay-policy=no-user-gesture-required --disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows")
         .initialization_script("window.hsWindows = true;")
         .on_new_window(|_, _| NewWindowResponse::Deny)

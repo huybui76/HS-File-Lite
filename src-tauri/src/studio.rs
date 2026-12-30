@@ -140,6 +140,22 @@ pub async fn studio(app:tauri::AppHandle,a:Value)->Result<Value,String>{
  let mut files:Vec<_>=std::fs::read_dir(path).map_err(io)?.flatten().map(|f|f.path()).filter(|p|p.is_file()&&matches!(p.extension().and_then(|x|x.to_str()),Some("png"|"jpg"))).collect();
  files.sort();Ok(json!(files))
  },
+ #[cfg(windows)]
+ "testReport" if std::env::args().nth(1).as_deref()==Some("--hs-check-show")=>{
+   let msg=a["message"].as_str().unwrap_or("");
+   eprintln!("{}",msg);
+   if msg=="PASS"||msg.starts_with("FAIL"){app.exit(if msg=="PASS"{0}else{1});}
+   Ok(Value::Null)
+ },
+ #[cfg(windows)]
+ "verifyClip"=>{
+   valid(path)?;
+   let out=crate::tool("ffmpeg")?.args(["-nostdin","-threads","2","-i"]).arg(path)
+     .args(["-map","0:v:0","-frames:v","1","-an","-sn","-vf","scale=16:16","-pix_fmt","rgb24","-f","rawvideo","pipe:1"])
+     .output().map_err(io)?;
+   if !out.status.success() || out.stdout.len()<768{return Err(format!("Không đọc được khung hình đầu của {}. Kiểm tra tệp hoặc quyền đọc.",path.file_name().unwrap_or_default().to_string_lossy()))}
+   Ok(json!(true))
+ },
  "access"=>{valid(path)?;let path=path.canonicalize().map_err(io)?;
  #[cfg(windows)]
  let path=dunce::simplified(&path).to_owned();

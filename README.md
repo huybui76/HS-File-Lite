@@ -2,18 +2,20 @@
 
 | Hệ điều hành | Bộ cài |
 | --- | --- |
-| Windows x64 | [0.6.10 · Rust](https://github.com/huybui76/HS-File-Lite/releases/download/v0.6.10/HS-File-Lite-0.6.10-Windows-x64-Rust-Setup.exe) |
+| Windows x64 | [0.7.0 · libmpv](https://github.com/huybui76/HS-File-Lite/releases/download/v0.7.0/HS-File-Lite-0.7.0-Windows-x64-Rust-Setup.exe) |
 | macOS Apple Silicon | [0.6.2 · DMG](https://github.com/huybui76/HS-File-Lite/releases/tag/v0.6.2) |
 
 ## Windows
 
-Đóng HS File Lite nếu đang chạy, rồi mở bộ cài EXE trên Windows 10 hoặc Windows 11 x64. Bộ cài kèm FFmpeg, FFprobe và Microsoft Edge WebView2 Runtime x64. WebView2 được cài ngoại tuyến khi máy chưa có. Trên Windows N, Media Feature Pack được cài qua Windows Update khi cần. Windows có thể yêu cầu quyền quản trị và khởi động lại, sau đó chạy lại bộ cài. Bộ cài thử khởi tạo Direct3D 11 và giải mã H.264 trước khi thay ứng dụng. Nếu bước này báo lỗi thiết bị, kiểm tra Windows Update và trình điều khiển GPU của máy.
+Đóng HS File Lite nếu đang chạy, rồi mở bộ cài EXE trên Windows 10 hoặc Windows 11 x64. Bộ cài kèm libmpv, Vulkan loader, FFmpeg, FFprobe và WebView2 Runtime x64. WebView2 được cài ngoại tuyến khi máy chưa có. Bộ cài thử phát một clip H.264 qua libmpv và Direct3D 11 trước khi cập nhật. Nếu lần thử với GPU thất bại, bộ cài thử giải mã bằng CPU và lưu chế độ này khi phát thành công.
 
 Trong **Quảng cáo 24/7**, các tùy chọn tự mở khi đăng nhập Windows, tự phát và tự chọn màn hình ngoài có thể bật riêng. **Mẫu hai ca** chạy thư mục thứ nhất từ 06:00 đến 12:00, thư mục thứ hai từ 13:00 đến 18:00 và xuất màn đen ngoài hai khung giờ. Tạo hai thư mục trong danh sách phát, thêm nội dung, chọn mẫu rồi bấm **Áp dụng**. Các khung giờ và thư mục có thể chỉnh trước khi áp dụng.
 
 ### Đóng gói Windows
 
-Mã nguồn Windows nằm trong `src-tauri`, `ui` và `windows`. Build bản release x64 với tính năng `tauri/custom-protocol`. Dùng `windows/package-rust.py` với tệp `hs-file.exe`, thư mục công cụ NSIS và bộ cài WebView2 Evergreen Standalone x64. Chạy `python windows/package-rust.py --help` để xem tham số. Có thể dùng `--media` để chỉ định thư mục chứa `ffmpeg.exe`, `ffprobe.exe`, `LICENSE` và `README.txt` của bản phân phối FFmpeg, cùng `--makensis` để chọn trình biên dịch NSIS. Bộ cài giữ kèm thông tin nguồn, cấu hình build và giấy phép của FFmpeg.
+Mã nguồn Windows nằm trong `src-tauri`, `ui` và `windows`. Dùng Rust `x86_64-pc-windows-gnu` với LLVM-MinGW x64. Đặt `HS_LLVM_MINGW_DIR` tới thư mục LLVM-MinGW và `HS_MPV_DIR` tới gói phát triển libmpv có `include` và `libmpv.dll.a`. Thêm thư mục `bin` của LLVM-MinGW vào PATH, chọn trình liên kết x64 của bộ công cụ, rồi chạy `cargo build --locked --release --features tauri/custom-protocol` trong `src-tauri`.
+
+Dùng `windows/package-rust.py` với tệp `hs-file.exe`, bộ cài WebView2 Evergreen Standalone x64 và bộ công cụ NSIS. `--runtime` nhận thư mục chứa `libmpv-2.dll`, `WebView2Loader.dll`, `vulkan-1.dll` x64 và thư mục `licenses`. `--media` nhận thư mục chứa `ffmpeg.exe`, `ffprobe.exe`, `LICENSE` và `README.txt` của bản phân phối FFmpeg. Chạy `python windows/package-rust.py --help` để xem các tham số.
 
 ## Dùng trên Mac
 

@@ -216,7 +216,7 @@ struct Prepared {
     source: Source,
     start: f64,
     seeked: bool,
-    started: bool,
+
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -259,7 +259,7 @@ impl Player {
         let mut handle = null_mut();
         checked(
             unsafe { hs_create(&mut handle) },
-            "Không khởi tạo được Media Foundation / Direct3D 11",
+            "Không khởi tạo được libmpv / Direct3D 11",
         )?;
         let now = Instant::now();
         Ok(Self {
@@ -293,11 +293,10 @@ impl Player {
         let mut raw = null_mut();
         if video {
             let file = Path::new(path).canonicalize().map_err(|e| e.to_string())?;
-            let url = tauri::Url::from_file_path(dunce::simplified(&file))
-                .map_err(|_| "Đường dẫn video không hợp lệ")?;
+            let name = dunce::simplified(&file).to_str().ok_or("Đường dẫn không hợp lệ")?;
             checked(
-                unsafe { hs_video(self.gpu.0, wide(url.as_str()).as_ptr(), &mut raw) },
-                "Media Foundation không mở được video",
+                unsafe { hs_video(self.gpu.0, wide(name).as_ptr(), &mut raw) },
+                "libmpv không mở được video",
             )?;
         } else {
             let mut decoded = image::open(path).map_err(|e| e.to_string())?.into_rgba8();
@@ -332,7 +331,7 @@ impl Player {
             source: self.load(path, video)?,
             start,
             seeked: false,
-            started: false,
+
         });
         Ok(())
     }
@@ -345,7 +344,7 @@ impl Player {
             return Ok(true);
         }
         let info = source.source.info();
-        checked(info.error, "Media Foundation không giải mã được video")?;
+        checked(info.error, "libmpv không giải mã được video")?;
         if unsafe { hs_ready(source.source.raw) } < 2 {
             return Ok(false);
         }
@@ -363,16 +362,9 @@ impl Player {
             return Ok(false);
         }
         if info.decoded == 0 {
-            // The paused Media Engine may have metadata but no frame queued.
-            // Run a muted preroll on the standby decoder until its first frame.
-            if !source.started {
-                source.source.play(true)?;
-                source.started = true;
-            }
-            if unsafe { hs_frame(self.gpu.0, source.source.raw, 0) } != 0 {
-                return Ok(false);
-            }
-            source.source.play(false)?;
+            let result=unsafe { hs_frame(self.gpu.0,source.source.raw,1) };
+            checked(result,"Không dựng được hình libmpv")?;
+            if result!=0{return Ok(false)}
         }
         Ok(true)
     }
@@ -420,7 +412,7 @@ impl Player {
             while !self.prime()? {
                 if Instant::now() >= deadline {
                     self.warm = None;
-                    return Err("Hết thời gian chờ khung hình Media Foundation".into());
+                    return Err("Hết thời gian chờ khung hình libmpv".into());
                 }
                 self.tick();
                 std::thread::sleep(Duration::from_millis(2));
@@ -682,8 +674,8 @@ impl Player {
             "fps":self.render_fps.round(),"outputFPS":if self.screen.is_some(){Some(self.output_fps.round())}else{None},
             "skippedPresents":self.skipped,"speed":item.speed,"decoded":info.decoded,"transitioning":self.fade.is_some(),
             "mediaFailed":info.error<0,
-            "error":if info.error<0{checked(info.error,"Lỗi giải mã Media Foundation").err()}else{self.fault.clone()},
-            "backend":"Media Foundation / Direct3D 11",
+            "error":if info.error<0{checked(info.error,"Lỗi giải mã libmpv").err()}else{self.fault.clone()},
+            "backend":"libmpv / Direct3D 11",
         });
         self.monitor(a);
         if a["monitor"] == true && a["lastFrame"] != self.frame_id && !self.monitor_jpeg.is_empty()
@@ -1024,4 +1016,30 @@ pub fn shutdown() {
     if let Ok(mut worker) = WORKER.lock() {
         worker.take();
     }
+}
+
+pub fn check_player(path:&str)->Result<()> {
+ let mut p=Player::new()?;
+ let param=json!({"path":path,"volume":0,"title":"check","config":{"w":640,"h":360,"fps":30}});
+ p.take(&param,None)?;
+ let mut last=0;
+ for step in 0..2 {
+   let deadline=Instant::now()+Duration::from_secs(5);
+   loop {
+     p.tick();
+     let state=p.state(&json!({"monitor":true,"monitorHz":15}));
+     if let Some(e)=state["error"].as_str(){return Err(e.into())}
+     if p.frame_id>last+1 && state["decoded"].as_u64().unwrap_or(0)>2 && p.monitor_pixels.chunks_exact(4).any(|px| px[..3].iter().any(|c| *c>24)) && num(&state["time"],0.)>0.20 {break}
+     if Instant::now()>deadline{return Err(format!("No frames {} {} {}",p.frame_id,state["time"],state["decoded"]))}
+     std::thread::sleep(Duration::from_millis(8));
+   }
+   if step==0 {
+    p.current.as_mut().unwrap().pause(true)?;
+    p.current.as_mut().unwrap().pause(false)?;
+    last=p.frame_id;
+    let mut next=param.clone();next["fade"]=json!(0.12);
+    p.take(&next,None)?;
+   }
+ }
+ Ok(())
 }

@@ -434,8 +434,7 @@ body.v4 header #headerTransition{display:inline-flex;align-items:center;gap:6px;
 #studio #trimMask{position:absolute;inset:0;pointer-events:none;background:linear-gradient(to right,#616971db var(--lo),transparent var(--lo) var(--hi),#616971db var(--hi))}
 #studio [data-act=resetTrim]{padding:0 7px;font-size:12px}
 
-#studio .cueHead .kvButton{flex:none;min-width:74px;padding-inline:14px;font-weight:750}
-#studio .rail .item .kvMark{color:var(--cyan,#68caff);font-weight:750}
+#studio .cueHead .independentPreview{flex:none;min-width:74px;padding-inline:14px;font-weight:750}
 
 /* Playlist folder and compact Program toolbar. */
 #studio .playlistGroup{display:flex;flex-direction:column;flex:none;min-width:0;border:1px solid var(--edge);border-radius:8px;background:#14273a}
@@ -451,7 +450,7 @@ body.v4 header #headerTransition{display:inline-flex;align-items:center;gap:6px;
 #studio .groupItems:empty{display:none}
 #studio .playlistGroup .groupHead .folderIcon{width:29px;min-width:29px;padding:0;justify-content:center}
 #studio .playlistGroup .groupHead .folderIcon.hot svg{color:inherit}
-@media(max-width:1000px){#studio .cueHead .kvButton{min-width:60px}}
+@media(max-width:1000px){#studio .cueHead .independentPreview{min-width:60px}}
 
 #studio .gradeBox{margin-top:5px}
 #studio .gradeControls{display:grid;gap:7px;padding-top:8px}
@@ -471,7 +470,7 @@ body.v4 header #headerTransition{display:inline-flex;align-items:center;gap:6px;
 
 #studio #scrub{z-index:2;touch-action:none}
 
-/* Playlist density and thumbnail grids. Folder headers and Kv span the full list. */
+/* Playlist density and thumbnail grids. Folder headers span the full list. */
 #studio .rail>.spread{flex-wrap:wrap;gap:4px}
 #studio .railModes.segments{width:108px;flex:none}
 #studio .railModes button{width:27px;height:28px;padding:0;justify-content:center}
@@ -501,7 +500,6 @@ body.v4 header #headerTransition{display:inline-flex;align-items:center;gap:6px;
 #studio .rail .tileRow .railDuration{position:absolute;bottom:20px;right:2px;padding:1px 3px;background:#0d1c30e8;border-radius:3px}
 #studio .rail .tileRow b{display:block;height:18px;padding:2px 4px;text-align:left}
 #studio .rail .tileRow.live:after{right:3px;top:3px;width:6px;height:6px}
-#studio .rail .item.kvPinned{background:#123149;box-shadow:inset 2px 0 #5dcaff}
 /* Output and per-clip geometry. The editor lives below Preview transport. */
 #studio .moveBox .moveLine{grid-template-columns:minmax(60px,auto) minmax(24px,1fr) 66px 16px;gap:4px}
 #studio .imageNumber{display:flex;min-width:0;align-items:stretch}
@@ -546,3 +544,8 @@ body.v4.hs #hsnav button:hover{border-color:#68cbff}
 #studio .monitor canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
 #studio .monitor.quiet canvas{display:none}
 #studio .screen canvas#program{width:100%;height:100%;object-fit:contain}
+
+#studio .clipFitMenu{margin:4px 0 8px;background:#0e1d2c;border:1px solid var(--edge);border-radius:6px}
+#studio .clipFitMenu summary{cursor:pointer;color:#92dcff;padding:6px 8px}
+#studio .clipFitMenu>div{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px}
+#studio .clipFitMenu button{font-size:12px;min-width:0;padding:3px;white-space:normal}

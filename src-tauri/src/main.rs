@@ -228,6 +228,14 @@ async fn benchmark(
 }
 extern "C" fn on_normal_exit(){signage::shutdown()}
 fn main() {
+    #[cfg(windows)]
+    if std::env::current_exe().is_ok_and(|p|p.with_file_name("cpu-only.flag").is_file()){std::env::set_var("HS_LITE_CPU","1");}
+    #[cfg(windows)]
+    if std::env::args().nth(1).as_deref()==Some("--hs-check-player"){
+        let file=std::env::args().nth(2).unwrap_or_default();
+        if let Err(e)=windows_playback::check_player(&file){eprintln!("{}",e);std::process::exit(1)}
+        return
+    }
     if std::env::args().nth(1).as_deref()==Some("--hs-lite-recovery"){signage::guard_main();return}
     #[cfg(windows)]
     if std::env::args().nth(1).as_deref()==Some("--hs-lite-awake"){windows_host::awake();return}
