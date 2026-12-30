@@ -25,7 +25,7 @@ Object.assign(w,{assert,events,controlsByToken,drop:()=>{rows=rows.filter(s=>s.c
 w.eval(['ui/app.js','ui/inspect.js','ui/live.js'].map(f=>fs.readFileSync(f,'utf8')).join('\n')+`
 ;(async()=>{
 const tick=()=>new Promise(r=>setTimeout(r,10));
-await tick();
+await poll(true);await tick();
 $('rows').querySelector('tr[data-id="0"]').click();
 assert.equal($('dialog').open,false);
 assert.equal($('panel').hidden,false);
